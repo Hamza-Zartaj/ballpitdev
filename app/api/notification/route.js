@@ -1,47 +1,69 @@
-// app/api/notifications/route.js
-import notificationController from '../../controllers/notificationController';
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
+
+const loadNotificationController = async () =>
+  (await import("../../controllers/notificationController")).default;
 
 export const GET = async (req) => {
-    const url = new URL(req.url);
-    const userId = url.searchParams.get('id'); // Get the user ID from the query parameters
+  const url = new URL(req.url);
+  const userId = url.searchParams.get("id");
 
-    try {
-        if (!userId) {
-            return new Response(JSON.stringify({ error: 'User ID is required' }), { status: 400 });
-        }
+  try {
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
-        const notifications = await notificationController.getNotifications(userId); // Get notifications for the user
-        return new Response(JSON.stringify(notifications), { status: 200 });
-    } catch (error) {
-        return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+    if (!userId) {
+      return Response.json({ error: "User ID is required" }, { status: 400 });
     }
+
+    if (userId !== user.uid) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const notificationController = await loadNotificationController();
+    const notifications = await notificationController.getNotifications(user.uid);
+    return Response.json(notifications, { status: 200 });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
 };
 
 export const POST = async (req) => {
-    try {
-        const notificationData = await req.json(); // Parse the JSON body for notification data
-        const notificationId = await notificationController.createNotification(notificationData); // Create a new notification
-        return new Response(JSON.stringify({ id: notificationId }), { status: 201 }); // Return the ID of the created notification
-    } catch (error) {
-        return new Response(JSON.stringify({ error: error.message }), { status: 400 }); // Handle errors
-    }
+  try {
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
+
+    const notificationData = await req.json();
+    const notificationController = await loadNotificationController();
+    const notificationId = await notificationController.createNotification({
+      ...notificationData,
+      sender: notificationData.sender || user.uid,
+    });
+    return Response.json({ id: notificationId }, { status: 201 });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 400 });
+  }
 };
 
 export const PUT = async (req) => {
-    const url = new URL(req.url); // Create a URL object from the request URL
-    const id = url.searchParams.get('id'); 
+  const url = new URL(req.url);
+  const id = url.searchParams.get("id");
 
-    try {
-        let updateData = await req.json();
+  try {
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
-        if (!id) {
-            return new Response(JSON.stringify({ error: 'ID is required' }), { status: 400 }); // Handle missing ID
-        }
-
-        const updatedData = await notificationController.updateNotification(id, updateData); // Call the controller to update the gift
-        return new Response(JSON.stringify(updatedData), { status: 200 }); // Return the updated gift data
-    } catch (error) {
-        return new Response(JSON.stringify({ error: error.message }), { status: 400 }); // Handle errors
+    if (!id) {
+      return Response.json({ error: "ID is required" }, { status: 400 });
     }
 
-}
+    if (id !== user.uid) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const notificationController = await loadNotificationController();
+    const updatedData = await notificationController.updateNotification(user.uid);
+    return Response.json(updatedData, { status: 200 });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 400 });
+  }
+};

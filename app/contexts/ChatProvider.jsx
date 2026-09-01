@@ -339,14 +339,14 @@ export const ChatProvider = ({ children }) => {
    * Manage Typing Status
    */
   useEffect(() => {
-    if (status !== "authenticated") return;
+    if (!user) return;
 
     // Wait for Firebase client auth before writing online status to RTDB.
     // next-auth session may be ready before Firebase client auth is restored,
     // which would cause a permission_denied error.
     const unsubFirebaseAuth = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
-        const userStatusRef = ref(database, `online/${session.user.id}`);
+        const userStatusRef = ref(database, `online/${user.uid}`);
         set(userStatusRef, true);
         onDisconnect(userStatusRef).set(false);
       }
@@ -383,7 +383,7 @@ export const ChatProvider = ({ children }) => {
       off(typingRef, "value", typingListener);
       off(onlineRef, "value", onlineListener);
     };
-  }, [user, chatId, status]);
+  }, [user, chatId]);
 
   /**
    * Memoized sendMessage Function

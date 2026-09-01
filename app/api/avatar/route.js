@@ -1,240 +1,140 @@
-const portfolioMode =
-  process.env.NODE_ENV !== "production" &&
-  process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
+import { adminDb } from "@/app/config/firebase-admin";
+import { readJsonBody } from "@/app/utils/apiValidation";
+import { requireAuthenticatedUser, isPortfolioMode } from "@/app/utils/serverAuth";
+
+const isSafeId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+async function getDemoChat(id) {
+  const demochat = await adminDb.collection("demochats").doc(id).get();
+  if (demochat.exists) return demochat.data();
+
+  const legacy = await adminDb.collection("demoUsers").doc(id).get();
+  if (legacy.exists) return legacy.data();
+
+  const byUid = await adminDb
+    .collection("demochats")
+    .where("uid", "==", id)
+    .limit(1)
+    .get();
+  if (!byUid.empty) return byUid.docs[0].data();
+
+  return null;
+}
+
+async function getPhotoDoc(id) {
+  const direct = await adminDb.collection("photos").doc(id).get();
+  if (direct.exists) return direct;
+
+  const byUid = await adminDb
+    .collection("photos")
+    .where("uid", "==", id)
+    .limit(1)
+    .get();
+
+  return byUid.empty ? null : byUid.docs[0];
+}
 
 export const GET = async (req) => {
   try {
     const url = new URL(req.url);
-    const id = url.searchParams.get("id"); // e.g. "guest-19815" or "realUserId"
-    const isAll = url.searchParams.get("all"); // optional, e.g. "?all=1"
+    const id = url.searchParams.get("id");
+    const isAll = url.searchParams.get("all") === "1";
 
-    if (portfolioMode) {
+    if (isPortfolioMode()) {
       const avatar = "/assets/images/temp.jfif";
-      return new Response(
-        JSON.stringify(
-          isAll === "1" ? { avatars: [avatar], main: 0 } : { avatar }
-        ),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
+      return json(isAll ? { avatars: [avatar], main: 0 } : { avatar });
     }
 
-    const { doc, getDoc, collection, getDocs, query, where } = await import("firebase/firestore");
-    const { firestore } = await import("@/app/config/firebase");
+    if (!isSafeId(id)) {
+      return json({ error: "ID is required" }, 400);
+    }
 
-    // If the ID starts with "guest-", fetch from demochats collection
-    if (id && id.startsWith("guest-")) {
-      const demoSnap = await getDocs(
-        query(
-          collection(firestore, "demochats"),
-          where("uid", "==", id)
-        )
-      );
+    if (id.startsWith("guest-")) {
+      const demoData = await getDemoChat(id);
+      if (!demoData) return json({ error: "User not found" }, 404);
 
-      if (demoSnap.empty) {
-        // Fallback to old demoUsers collection for backwards compatibility
-        const oldDemoSnap = await getDoc(doc(firestore, "demoUsers", id));
-        if (!oldDemoSnap.exists()) {
-          return new Response(JSON.stringify({ error: "User not found" }), {
-            status: 404,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        const demoData = oldDemoSnap.data();
-        if (isAll === "1") {
-          return new Response(JSON.stringify({ avatars: [demoData.avatar], main: 0 }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        } else {
-          return new Response(JSON.stringify({ avatar: demoData.avatar }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-      }
-
-      const demoData = demoSnap.docs[0].data();
       const response = {
-        avatar: demoData.avatar,
+        avatar: demoData.avatar || null,
         isGuest: true,
       };
 
-      // If guest has a creatorId, fetch host's avatar
       if (demoData.creatorId) {
-        try {
-          const hostPhotoRef = doc(firestore, "photos", demoData.creatorId);
-          const hostPhotoDoc = await getDoc(hostPhotoRef);
-          if (hostPhotoDoc.exists()) {
-            const hostPhotoData = hostPhotoDoc.data();
-            const mainHostAvatar = hostPhotoData.avatar?.[parseInt(hostPhotoData.main)];
-            if (mainHostAvatar) {
-              response.hostAvatar = mainHostAvatar;
-            }
-          }
-        } catch (error) {
-          console.warn(`Could not fetch host avatar for guest ${id}:`, error.message);
-        }
+        const hostPhotoDoc = await getPhotoDoc(demoData.creatorId);
+        const hostPhotoData = hostPhotoDoc?.data();
+        const hostMainAvatar = hostPhotoData?.avatar?.[parseInt(hostPhotoData.main || 0, 10)];
+        if (hostMainAvatar) response.hostAvatar = hostMainAvatar;
       }
 
-      if (isAll === "1") {
-        return new Response(JSON.stringify({ avatars: [response.avatar], main: 0, ...response }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-
-      return new Response(JSON.stringify({ avatar: response }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return json(isAll ? { avatars: [response.avatar].filter(Boolean), main: 0, ...response } : { avatar: response });
     }
 
-    // Otherwise, proceed with the existing “photos/{id}” logic
-
-    if (isAll === "1") {
-      
-      const photoRef = doc(firestore, "photos", id);
-      const photoDoc = await getDoc(photoRef);
-      // If photos document doesn't exist, return empty avatars array
-      // (user just hasn't uploaded any photos yet)
-      if (!photoDoc.exists()) {
-        return new Response(
-          JSON.stringify({ avatars: [], main: 0 }),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }
-        );
-      }
-      const photoData = photoDoc.data();
-      return new Response(
-        JSON.stringify({ avatars: photoData.avatar || [], main: photoData.main || 0 }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    } else if (id) {
-      
-      const photoRef = doc(firestore, "photos", id);
-      const photoDoc = await getDoc(photoRef);
-      // If photos document doesn't exist, return null/empty (graceful fallback)
-      if (!photoDoc.exists()) {
-        return new Response(JSON.stringify({ avatar: null }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      const photoData = photoDoc.data();
-      const mainAvatar = photoData.avatar?.[parseInt(photoData.main)];
-      return new Response(JSON.stringify({ avatar: mainAvatar }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    const photoDoc = await getPhotoDoc(id);
+    if (!photoDoc) {
+      return json(isAll ? { avatars: [], main: 0 } : { avatar: null });
     }
 
-    // If no ID or invalid, return 400
-    return new Response(JSON.stringify({ error: "ID is required" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
-  } catch (e) {
-    console.error("Error fetching avatar:", e);
-    return new Response(JSON.stringify({ error: e.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    });
+    const photoData = photoDoc.data();
+    const avatars = Array.isArray(photoData.avatar) ? photoData.avatar : [];
+    const main = Number.isInteger(Number(photoData.main)) ? Number(photoData.main) : 0;
+
+    if (isAll) {
+      return json({ avatars, main });
+    }
+
+    return json({ avatar: avatars[main] || null });
+  } catch (error) {
+    console.error("avatar GET failed:", error.message);
+    return json({ error: "Failed to fetch avatar" }, 500);
   }
 };
 
 export const PUT = async (req) => {
   try {
     const url = new URL(req.url);
-    const id = url.searchParams.get("id"); // e.g. "guest-19815" or "realUserId"
-    const body = await req.json();
-    const { main } = body;
+    const id = url.searchParams.get("id");
 
-    if (portfolioMode) {
-      return new Response(JSON.stringify({ message: "Preview avatar updated" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    if (isPortfolioMode()) {
+      return json({ message: "Preview avatar updated" });
     }
 
-    const { doc, getDoc, updateDoc } = await import("firebase/firestore");
-    const { firestore } = await import("@/app/config/firebase");
-
-    if (!id) {
-      return new Response(
-        JSON.stringify({ error: "User ID is required" }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    }
-    if (main === undefined || main === null) {
-      return new Response(
-        JSON.stringify({ error: "'main' field is required" }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+    if (!isSafeId(id)) {
+      return json({ error: "User ID is required" }, 400);
     }
 
-    // If updating a guest user’s avatar, update demoUsers/{id}.avatar
-    if (id.startsWith("guest-")) {
-      const demoRef = doc(firestore, "demoUsers", id);
-      const demoSnap = await getDoc(demoRef);
-      if (!demoSnap.exists()) {
-        return new Response(
-          JSON.stringify({ error: "Demo user not found" }),
-          {
-            status: 404,
-            headers: { "Content-Type": "application/json" },
-          }
-        );
-      }
-      // We assume demoUsers/{id}.avatar is a single string; “main” is irrelevant here,
-      // but to mirror interface, we could store main index or skip entirely.
-      // If you need to support multiple avatars for demoUsers, adjust accordingly.
-      // For now, just return an error if someone tries to PUT “main” on a guest.
-      return new Response(
-        JSON.stringify({
-          error: "Cannot update 'main' for a demo user's single avatar",
-        }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
+
+    if (id !== user.uid) {
+      return json({ error: "Forbidden" }, 403);
     }
 
-    // Otherwise, update the “main” field in photos/{id}
-    
-    const photoRef = doc(firestore, "photos", id);
-    const photoSnap = await getDoc(photoRef);
-    if (!photoSnap.exists()) {
-      return new Response(JSON.stringify({ error: "User not found" }), {
-        status: 404,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    await updateDoc(photoRef, { main });
+    const { main } = await readJsonBody(req, { maxBytes: 4096 });
+    const mainIndex = Number(main);
 
-    return new Response(
-      JSON.stringify({ message: "Main field updated successfully" }),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+    if (!Number.isInteger(mainIndex) || mainIndex < 0) {
+      return json({ error: "'main' must be a non-negative integer" }, 400);
+    }
+
+    const photoDoc = await getPhotoDoc(id);
+    if (!photoDoc) {
+      return json({ error: "User not found" }, 404);
+    }
+
+    const avatars = photoDoc.data().avatar;
+    if (!Array.isArray(avatars) || mainIndex >= avatars.length || !avatars[mainIndex]) {
+      return json({ error: "Selected avatar does not exist" }, 400);
+    }
+
+    await photoDoc.ref.update({ main: mainIndex, updatedAt: new Date() });
+    return json({ message: "Main field updated successfully" });
   } catch (error) {
-    console.error("Error updating main avatar:", error);
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    });
+    console.error("avatar PUT failed:", error.message);
+    return json({ error: "Failed to update avatar" }, error.status || 500);
   }
 };

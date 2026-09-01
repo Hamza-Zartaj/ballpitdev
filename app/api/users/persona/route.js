@@ -1,137 +1,112 @@
-// app/api/users/persona/route.js
+import { adminDb } from "@/app/config/firebase-admin";
+import { readJsonBody, toSafeText } from "@/app/utils/apiValidation";
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
-import userController from "@/app/controllers/userController";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { firestore } from "@/app/config/firebase";
+const DEFAULT_DEMO_PERSONA = {
+  personality: "friendly",
+  extraPrompt: "",
+  name: "",
+  shareImage: false,
+  images: [],
+};
+
+const findUserByUid = async (uid) => {
+  const snapshot = await adminDb
+    .collection("users")
+    .where("uid", "==", uid)
+    .limit(1)
+    .get();
+
+  if (snapshot.empty) return null;
+  return { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
+};
+
+const readDemoPersona = async (id) => {
+  const stripped = id.replace(/^demo-/, "");
+  const demochat = await adminDb.collection("demochats").doc(stripped).get();
+  if (demochat.exists) return demochat.data().personaSetting || DEFAULT_DEMO_PERSONA;
+
+  const legacy = await adminDb.collection("demoUsers").doc(stripped).get();
+  if (legacy.exists) return legacy.data().personaSetting || DEFAULT_DEMO_PERSONA;
+
+  return null;
+};
+
+const cleanPersonaSetting = (data = {}) => ({
+  name: toSafeText(data.name || "", 120),
+  personality: ["friendly", "professional", "casual", "energetic"].includes(data.personality)
+    ? data.personality
+    : "friendly",
+  extraPrompt: toSafeText(data.extraPrompt || "", 6000),
+  shareImage: data.shareImage === true,
+  images: Array.isArray(data.images)
+    ? data.images.slice(0, 8).map((image) => toSafeText(image, 2000)).filter(Boolean)
+    : [],
+});
 
 export const GET = async (req) => {
   try {
     const urlObj = new URL(req.url);
-    const id = urlObj.searchParams.get("id"); // e.g. "demo-guest-12345" or "realUserId"
+    const id = urlObj.searchParams.get("id");
 
     if (!id) {
-      return new Response(JSON.stringify({ error: "ID is required" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+      return Response.json({ error: "ID is required" }, { status: 400 });
     }
 
-    // ─── If the ID starts with "demo-guest-", force-enable persona here ───
     if (id.startsWith("demo-guest-")) {
-      // Return a default personaSetting for any demo user.
-      return new Response(
-        JSON.stringify({
-          personality: "friendly",   // or whichever default you prefer
-          extraPrompt: "",
-          name: "",
-          shareImage: false,
-          images: [],
-        }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+      const persona = await readDemoPersona(id);
+      return Response.json(persona || DEFAULT_DEMO_PERSONA, { status: persona ? 200 : 404 });
     }
 
-    // ─── Otherwise, proceed with your existing “real user” logic ───
-
-    // Try main users collection first
-    try {
-      const mainUser = await userController.getUser(id);
-      const personaSetting = mainUser?.personaSetting || {};
-
-      return new Response(
-        JSON.stringify(personaSetting),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    } catch {
-      // If not found in main users, do nothing here; we’ll fall back below
+    const mainUser = await findUserByUid(id);
+    if (mainUser) {
+      return Response.json(mainUser.personaSetting || {}, { status: 200 });
     }
 
-    // Fallback to demoUsers/{stripped} only if it truly exists
-    const stripped = id.replace(/^demo-/, ""); // yields "guest-12345"
-    const demoSnap = await getDoc(doc(firestore, "demoUsers", stripped));
-    if (!demoSnap.exists()) {
-      return new Response(JSON.stringify({}), {
-        status: 404,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    const demoData = demoSnap.data();
-    return new Response(
-      JSON.stringify(demoData.personaSetting || {}),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
-  } catch (e) {
-    console.error("Error in GET /api/users/persona:", e);
-    return new Response(JSON.stringify({ error: e.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    });
+    const persona = await readDemoPersona(id);
+    return Response.json(persona || {}, { status: persona ? 200 : 404 });
+  } catch (error) {
+    console.error("persona GET failed:", error.message);
+    return Response.json({ error: "Failed to load persona settings" }, { status: 500 });
   }
 };
 
 export const POST = async (req) => {
   try {
     const url = new URL(req.url);
-    const id = url.searchParams.get("id");    // e.g. "guest-12345" or "abcUserId"
-    const data = await req.json();             // the new personaSetting object
+    const id = url.searchParams.get("id");
 
     if (!id) {
-      return new Response(JSON.stringify({ error: "Query param `id` is required" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+      return Response.json({ error: "Query param `id` is required" }, { status: 400 });
     }
 
-    // ─── Demo user branch ───
-    if (id.startsWith("guest-")) {
-      const demoRef = doc(firestore, "demoUsers", id);
-      const snapshot = await getDoc(demoRef);
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
-      if (!snapshot.exists()) {
-        return new Response(JSON.stringify({ error: "Demo user not found" }), {
-          status: 404,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-
-      // Update just the personaSetting field
-      await updateDoc(demoRef, { personaSetting: data });
-
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    if (id !== user.uid) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // ─── Regular user branch ───
-    try {
-      await userController.updateUser(id, { personaSetting: data });
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    } catch (err) {
-      console.error("Error updating user persona:", err);
-      return new Response(JSON.stringify({ error: "User not found" }), {
-        status: 404,
-        headers: { "Content-Type": "application/json" },
-      });
+    const personaSetting = cleanPersonaSetting(
+      await readJsonBody(req, { maxBytes: 24 * 1024 }),
+    );
+    const userRecord = await findUserByUid(user.uid);
+
+    if (!userRecord) {
+      return Response.json({ error: "User not found" }, { status: 404 });
     }
 
-  } catch (e) {
-    console.error("Error in POST /api/users/persona/test:", e);
-    return new Response(JSON.stringify({ error: e.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
+    await adminDb.collection("users").doc(userRecord.id).update({
+      personaSetting,
+      updatedAt: new Date(),
     });
+
+    return Response.json({ ok: true }, { status: 200 });
+  } catch (error) {
+    console.error("persona POST failed:", error.message);
+    return Response.json(
+      { error: "Failed to update persona settings" },
+      { status: error.status || 500 },
+    );
   }
 };

@@ -634,8 +634,11 @@ const ChatMain = () => {
     };
   }, [isMobile]);
 
-  if (status === "unauthenticated") {
-    
+  if (!isDemo && authLoading) {
+    return <Spinner />;
+  }
+
+  if (!isDemo && !user) {
     router.push("/auth/signin");
     return null;
   }
@@ -802,7 +805,7 @@ const ChatMain = () => {
             {typingUsers.length === 2 ? (
               <Typing name={recipientName} />
             ) : typingUsers.length === 1 &&
-              typingUsers[0] !== session.user.id ? (
+              typingUsers[0] !== user?.uid ? (
               <Typing name={recipientName} />
             ) : (
               <></>

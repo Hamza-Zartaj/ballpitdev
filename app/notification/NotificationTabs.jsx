@@ -36,8 +36,8 @@ export function NotificationTabs() {
         console.error('Error fetching interests:', error); // Handle errors
       }
     }
-    if(session) fetchData();
-  }, [session])
+    if (user) fetchData();
+  }, [user])
 
   const tabs = [
     { id: 'unread', label: 'Unread', length: unread.length || 0, isActive: true },
@@ -45,7 +45,7 @@ export function NotificationTabs() {
   ];
 
   const readall = async () => {
-    const response = await fetch(`/api/notification?id=${session.user.id}`, {
+    const response = await fetch(`/api/notification?id=${user.uid}`, {
       method: "PUT",
       headers: {
         'Content-Type': "application/json",

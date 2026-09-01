@@ -1,86 +1,115 @@
-// app/api/users/route.js
-import userController from "../../controllers/userController";
+import { getAuthenticatedUser, requireAuthenticatedUser } from "@/app/utils/serverAuth";
+
+const loadUserController = async () => (await import("../../controllers/userController")).default;
+
+const publicUser = (user = {}) => ({
+  uid: user.uid || null,
+  id: user.id || null,
+  name: user.name || user.displayName || "User",
+  businessUrl: user.businessUrl || "",
+  qualificationCriteria: user.qualificationCriteria || "",
+  hasSubscription: user.hasSubscription === true,
+  subscriptionStatus: user.subscriptionStatus || "none",
+  personaSetting: user.personaSetting
+    ? {
+        name: user.personaSetting.name || "",
+        enablePersona: user.personaSetting.enablePersona === true,
+      }
+    : null,
+  isGuest: user.isGuest === true,
+});
 
 export const GET = async (req) => {
   const url = new URL(req.url);
   const id = url.searchParams.get("id");
 
   try {
-    if (id == "all") {
-      // If no ID is provided, get all users
+    const authUser = await getAuthenticatedUser(req);
+    const userController = await loadUserController();
+
+    if (id === "all") {
+      if (!authUser) {
+        return Response.json({ error: "Authentication required" }, { status: 401 });
+      }
       const users = await userController.getAllUsers();
-      return new Response(JSON.stringify(users), { status: 200 });
-    } else if (id) {
-      // If an ID is provided, get a specific user
-      const user = await userController.getUser(id);
-      return new Response(JSON.stringify(user), { status: 200 });
+      return Response.json(users.map(publicUser), { status: 200 });
     }
+
+    if (!id) {
+      return Response.json({ error: "ID is required" }, { status: 400 });
+    }
+
+    const user = await userController.getUser(id);
+    if (authUser?.uid === id) {
+      return Response.json(user, { status: 200 });
+    }
+
+    return Response.json(publicUser(user), { status: 200 });
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 404,
-    });
+    return Response.json({ error: error.message }, { status: 404 });
   }
 };
 
 export const POST = async (req) => {
-  const url = new URL(req.url);
-  const id = url.searchParams.get("id");
   try {
-    const userData = await req.json(); // Parse the JSON body for user data
-    const userId = await userController.createUser(userData, id); // Create a new user
-    return new Response(JSON.stringify({ id: userId }), { status: 201 }); // Return the ID of the created user
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
+
+    const userData = await req.json();
+    const userController = await loadUserController();
+    const userId = await userController.createUser(userData, user.uid);
+    return Response.json({ id: userId }, { status: 201 });
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-    }); // Handle errors
+    return Response.json({ error: error.message }, { status: 400 });
   }
 };
 
 export const PUT = async (req) => {
-  const url = new URL(req.url); // Create a URL object from the request URL
-  const id = url.searchParams.get("id"); // Get the ID from the query parameters
+  const url = new URL(req.url);
+  const id = url.searchParams.get("id");
 
   try {
-    let updateData = await req.json(); // Parse the JSON body for updated user data
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
     if (!id) {
-      return new Response(JSON.stringify({ error: "ID is required" }), {
-        status: 400,
-      }); // Handle missing ID
+      return Response.json({ error: "ID is required" }, { status: 400 });
     }
 
-    
-    
-    const updatedUser = await userController.updateUser(id, updateData); // Call the controller to update the user
-    
-    
-    
-    return new Response(JSON.stringify(updatedUser), { status: 200 }); // Return the updated user data
+    if (id !== user.uid) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const updateData = await req.json();
+    const userController = await loadUserController();
+    const updatedUser = await userController.updateUser(user.uid, updateData);
+    return Response.json(updatedUser, { status: 200 });
   } catch (error) {
     console.error(`[API] Update error for user ${id}:`, error.message);
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-    }); // Handle errors
+    return Response.json({ error: error.message }, { status: 400 });
   }
 };
 
 export const DELETE = async (req) => {
-  const url = new URL(req.url); // Create a URL object from the request URL
-  const id = url.searchParams.get("id"); // Get the ID from the query parameters
+  const url = new URL(req.url);
+  const id = url.searchParams.get("id");
 
   try {
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
+
     if (!id) {
-      return new Response(JSON.stringify({ error: "ID is required" }), {
-        status: 400,
-      }); // Handle missing ID
+      return Response.json({ error: "ID is required" }, { status: 400 });
     }
 
-    const result = await userController.deleteUser(id); // Call the controller to delete the user
-    return new Response(JSON.stringify(result), { status: 200 }); // Return success message
+    if (id !== user.uid) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const userController = await loadUserController();
+    const result = await userController.deleteUser(user.uid);
+    return Response.json(result, { status: 200 });
   } catch (error) {
-    
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-    }); // Handle errors
+    return Response.json({ error: error.message }, { status: 400 });
   }
 };

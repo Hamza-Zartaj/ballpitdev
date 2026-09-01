@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../contexts/AuthProvider";
 import { Spinner } from "@/app/components/Spinner";
+import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
+import { auth } from "@/app/config/firebase";
 import Button from "@/app/components/Button";
 
 const ProfileSetting = () => {
@@ -97,9 +99,20 @@ const ProfileSetting = () => {
 				throw new Error("Passwords do not match");
 			}
 
-			if (passwordData.newPassword.length < 6) {
-				throw new Error("Password must be at least 6 characters");
+			if (passwordData.newPassword.length < 8) {
+				throw new Error("Password must be at least 8 characters");
 			}
+
+
+			if (!auth.currentUser?.email) {
+				throw new Error("Please sign in again before changing your password");
+			}
+
+			const credential = EmailAuthProvider.credential(
+				auth.currentUser.email,
+				passwordData.currentPassword
+			);
+			await reauthenticateWithCredential(auth.currentUser, credential);
 
 			const response = await fetch(`/api/auth/change-password`, {
 				method: "POST",
@@ -107,8 +120,6 @@ const ProfileSetting = () => {
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({
-					userId: user.uid,
-					currentPassword: passwordData.currentPassword,
 					newPassword: passwordData.newPassword,
 				}),
 			});
