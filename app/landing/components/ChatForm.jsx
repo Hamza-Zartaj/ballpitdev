@@ -429,7 +429,7 @@ export default function ChatForm() {
         const error = await signupResponse.json();
         setIsSigningUp(false);
 
-        const errorMessage = error.message || error.fullError || "Something went wrong. Please try again.";
+        const errorMessage = error.message || "Something went wrong. Please try again.";
         const errorCode = error.code || "";
         
         let fieldError = null;
