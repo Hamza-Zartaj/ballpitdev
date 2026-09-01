@@ -1,108 +1,88 @@
-// app/services/verificationService.js
-// Email-based verification service (migrated from phone-based)
+import "server-only";
 
-import { database } from "../config/firebase";
-import { ref, set, get, update, remove } from "firebase/database";
+import { randomInt } from "crypto";
+import { adminDb } from "../config/firebase-admin";
 
-/**
- * Sanitize email for Firebase Realtime Database paths
- * Firebase paths cannot contain: . # $ [ ]
- * Replace these characters with underscores
- * @param {string} email - User's email address
- * @returns {string} Sanitized email safe for Firebase paths
- */
+const CODE_TTL_MS = 10 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+
 function sanitizeEmailForFirebase(email) {
-  return email.replace(/[.@#$\[\]]/g, "_");
+  return email.toLowerCase().trim().replace(/[.@#$\[\]/]/g, "_");
 }
 
-/**
- * Generate a random 6-digit verification code
- */
+function codeRef(email) {
+  return adminDb.collection("verificationCodes").doc(sanitizeEmailForFirebase(email));
+}
+
+export function normalizePhoneNumber(phoneNumber = "") {
+  return String(phoneNumber).replace(/\D/g, "");
+}
+
 export function generateVerificationCode() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return randomInt(100000, 1000000).toString();
 }
 
-/**
- * Store verification code in Realtime Database
- * Code expires after 10 minutes
- * @param {string} email - User's email address
- * @param {string} code - 6-digit verification code
- */
 export async function storeVerificationCode(email, code) {
   if (!email || !code) {
     throw new Error("Email and code are required");
   }
 
-  const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes from now
-  
-  const sanitizedEmail = sanitizeEmailForFirebase(email);
-  const verificationRef = ref(
-    database,
-    `verificationCodes/${sanitizedEmail}`
-  );
-  
-  await set(verificationRef, {
+  const ref = codeRef(email);
+  const existingSnapshot = await ref.get();
+
+  if (existingSnapshot.exists) {
+    const existing = existingSnapshot.data();
+    if (existing?.createdAt && Date.now() - existing.createdAt < RESEND_COOLDOWN_MS) {
+      throw new Error("Please wait before requesting another verification code");
+    }
+  }
+
+  await ref.set({
     code,
     createdAt: Date.now(),
-    expiresAt,
+    expiresAt: Date.now() + CODE_TTL_MS,
+    attempts: 0,
   });
 }
 
-/**
- * Verify the code entered by user
- * Returns { valid: boolean, error?: string }
- * @param {string} email - User's email address
- * @param {string} enteredCode - Code user entered
- */
 export async function verifyCode(email, enteredCode) {
   if (!email || !enteredCode) {
     return { valid: false, error: "Email and code are required" };
   }
 
-  const sanitizedEmail = sanitizeEmailForFirebase(email);
-  const verificationRef = ref(
-    database,
-    `verificationCodes/${sanitizedEmail}`
-  );
-  
-  const snapshot = await get(verificationRef);
-  
-  if (!snapshot.exists()) {
+  const ref = codeRef(email);
+  const snapshot = await ref.get();
+
+  if (!snapshot.exists) {
     return { valid: false, error: "No verification code sent to this email address" };
   }
-  
-  const data = snapshot.val();
-  
-  // Check if code has expired
+
+  const data = snapshot.data();
+
   if (Date.now() > data.expiresAt) {
-    await remove(verificationRef);
+    await ref.delete();
     return { valid: false, error: "Verification code has expired. Please request a new one." };
   }
-  
-  // Check if code matches
-  if (data.code !== enteredCode) {
+
+  if ((data.attempts || 0) >= MAX_FAILED_ATTEMPTS) {
+    await ref.delete();
+    return { valid: false, error: "Too many incorrect attempts. Please request a new code." };
+  }
+
+  if (data.code !== String(enteredCode)) {
+    await ref.update({ attempts: (data.attempts || 0) + 1 });
     return { valid: false, error: "Incorrect verification code" };
   }
-  
-  // Code is valid, delete it so it can't be reused
-  await remove(verificationRef);
+
+  await ref.delete();
   return { valid: true };
 }
 
-/**
- * Clear verification code from database
- * (used for cleanup or retrying)
- * @param {string} email - User's email address
- */
 export async function clearVerificationCode(email) {
   if (!email) {
     throw new Error("Email is required");
   }
 
-  const sanitizedEmail = sanitizeEmailForFirebase(email);
-  const verificationRef = ref(
-    database,
-    `verificationCodes/${sanitizedEmail}`
-  );
-  await remove(verificationRef);
+  await codeRef(email).delete();
 }

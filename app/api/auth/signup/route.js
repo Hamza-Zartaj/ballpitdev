@@ -1,75 +1,76 @@
-import { auth } from "@/app/config/firebase";
-import { createUserWithEmailAndPassword } from "firebase/auth";
-import userController from "@/app/controllers/userController";
+import { adminAuth } from "@/app/config/firebase-admin";
+import { readJsonBody, toSafeText } from "@/app/utils/apiValidation";
+
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req) {
+  let createdUserId = null;
+
   try {
-    const body = await req.json();
-    
-    
+    const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
     const { email, password, businessName, businessUrl, qualificationCriteria } = body;
 
-    // Validate required fields
     if (!email || !password) {
-      
-      return new Response(
-        JSON.stringify({ message: "Email and password are required" }),
-        { status: 400, headers: { "Content-Type": "application/json" } }
+      return Response.json(
+        { message: "Email and password are required" },
+        { status: 400 },
       );
     }
 
-    // Create Firebase Auth user
-    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-    const user = userCredential.user;
+    const normalizedEmail = String(email).toLowerCase().trim();
+    if (!emailRegex.test(normalizedEmail)) {
+      return Response.json(
+        { message: "Invalid email address", code: "auth/invalid-email" },
+        { status: 400 },
+      );
+    }
 
-    // Create user document in Firestore
+    const userRecord = await adminAuth.createUser({
+      email: normalizedEmail,
+      password: String(password),
+      emailVerified: false,
+    });
+    createdUserId = userRecord.uid;
+
     try {
+      const { default: userController } = await import("@/app/controllers/userController");
       await userController.createUser(
         {
-          name: businessName || "User",
-          email: email,
-          businessUrl: businessUrl || "",
-          qualificationCriteria: qualificationCriteria || "",
+          name: toSafeText(businessName || "User", 120),
+          email: normalizedEmail,
+          businessUrl: toSafeText(businessUrl || "", 500),
+          qualificationCriteria: toSafeText(qualificationCriteria || "", 2000),
           notificationstate: true,
           emailVerified: false,
         },
-        user.uid
+        userRecord.uid,
       );
-      
     } catch (createErr) {
-      console.error(`⚠️ Warning: User document creation failed for ${user.uid}:`, createErr.message);
-      // Continue anyway - user can be created on first signin
+      await adminAuth.deleteUser(userRecord.uid).catch(() => null);
+      throw createErr;
     }
 
-    return new Response(
-      JSON.stringify({
-        message: "User created successfully",
-        userId: user.uid,
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } }
+    return Response.json(
+      { message: "User created successfully", userId: userRecord.uid },
+      { status: 200 },
     );
   } catch (error) {
-    console.error("Signup error:", error);
+    console.error("signup failed:", error.code || error.message);
 
-    // Handle specific Firebase auth errors
     let errorMessage = "Failed to create account";
-    let errorCode = error.code || "unknown-error";
-    
-    if (error.code === "auth/email-already-in-use") {
+    const errorCode = error.code || "unknown-error";
+
+    if (error.code === "auth/email-already-exists") {
       errorMessage = "This email is already registered. Please use a different email.";
     } else if (error.code === "auth/invalid-email") {
       errorMessage = "Invalid email address. Please enter a valid email.";
-    } else if (error.code === "auth/weak-password") {
+    } else if (error.code === "auth/invalid-password" || error.code === "auth/weak-password") {
       errorMessage = "Password must be at least 6 characters long.";
     }
 
-    return new Response(
-      JSON.stringify({ 
-        message: errorMessage, 
-        code: errorCode,
-        fullError: error.message 
-      }),
-      { status: 400, headers: { "Content-Type": "application/json" } }
+    return Response.json(
+      { message: errorMessage, code: errorCode, createdUserId },
+      { status: error.status || 400 },
     );
   }
 }

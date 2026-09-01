@@ -448,7 +448,7 @@ export default function AuthPage() {
         setIsProcessing(false);
 
         // Parse error and determine which field failed
-        const errorMessage = error.message || error.fullError || "Something went wrong. Please try again.";
+        const errorMessage = error.message || "Something went wrong. Please try again.";
         const errorCode = error.code || "";
         
         let fieldError = null;

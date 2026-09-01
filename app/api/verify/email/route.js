@@ -1,46 +1,35 @@
-// app/api/verify/email/route.js
+import { readJsonBody } from "@/app/utils/apiValidation";
 
-/**
- * POST /api/verify/email
- * Email verification endpoint
- * Body: { email: string }
- * Returns: { success: boolean, valid: boolean, error?: string }
- */
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const POST = async (req) => {
   try {
-    const body = await req.json();
-    const { email } = body;
+    const { email } = await readJsonBody(req, { maxBytes: 4096 });
+    const normalizedEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
 
-    if (!email) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          valid: false,
-          error: "Email address is required",
-        }),
-        { status: 400 }
+    if (!normalizedEmail) {
+      return Response.json(
+        { success: false, valid: false, error: "Email address is required" },
+        { status: 400 },
       );
     }
 
-    
+    if (!emailRegex.test(normalizedEmail)) {
+      return Response.json(
+        { success: false, valid: false, error: "Invalid email address" },
+        { status: 400 },
+      );
+    }
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        valid: true,
-        email: email,
-      }),
-      { status: 200 }
+    return Response.json(
+      { success: true, valid: true, email: normalizedEmail },
+      { status: 200 },
     );
   } catch (error) {
-    console.error(`Error in POST /api/verify/email:`, error);
-    return new Response(
-      JSON.stringify({
-        success: false,
-        valid: false,
-        error: error.message || "Failed to process email",
-      }),
-      { status: 500 }
+    console.error("verify email failed:", error.message);
+    return Response.json(
+      { success: false, valid: false, error: "Failed to process email" },
+      { status: error.status || 500 },
     );
   }
 };

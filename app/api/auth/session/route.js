@@ -1,54 +1,38 @@
 import { cookies } from "next/headers";
 import { adminAuth, adminDb } from "@/app/config/firebase-admin";
-import { doc, getDoc } from "firebase-admin/firestore";
 
-export async function GET(req) {
+export async function GET() {
   try {
     const cookieStore = await cookies();
     const tokenCookie = cookieStore.get("firebase-token");
-    
+
     if (!tokenCookie) {
-      return new Response(JSON.stringify({ user: null }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return Response.json({ user: null }, { status: 200 });
     }
 
-    // Verify the Firebase ID token
-    const decodedToken = await adminAuth.verifyIdToken(tokenCookie.value);
+    const decodedToken = await adminAuth.verifySessionCookie(tokenCookie.value, true);
 
-    // Fetch user data from Firestore
     const userQuery = await adminDb
       .collection("users")
       .where("uid", "==", decodedToken.uid)
       .limit(1)
       .get();
 
-    let userData = null;
-    if (!userQuery.empty) {
-      const userDoc = userQuery.docs[0];
-      userData = userDoc.data();
-    }
+    const userData = userQuery.empty ? null : userQuery.docs[0].data();
 
-    return new Response(
-      JSON.stringify({
+    return Response.json(
+      {
         user: {
           id: decodedToken.uid,
           email: decodedToken.email,
           name: userData?.name || decodedToken.name || decodedToken.email,
           image: userData?.profilePicture || decodedToken.picture || null,
         },
-      }),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }
+      },
+      { status: 200 },
     );
   } catch (error) {
-    console.error("Session verification error:", error);
-    return new Response(JSON.stringify({ user: null }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    console.error("Session verification error:", error.message);
+    return Response.json({ user: null }, { status: 200 });
   }
 }
