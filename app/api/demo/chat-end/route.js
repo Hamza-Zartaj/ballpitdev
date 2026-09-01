@@ -1,68 +1,51 @@
 // app/api/demo/chat-end/route.js
 
-import db from "@/app/models/db";
-import { doc, collection, setDoc } from "firebase/firestore";
-import { firestore } from "@/app/config/firebase";
+import { adminDb } from "@/app/config/firebase-admin";
+import { isValidId } from "@/app/utils/apiValidation";
 
-/**
- * POST /api/demo/chat-end
- *
- * Marks a demo chat as ended (called when browser closes or chat is terminated).
- *
- * Body: { chatId: string }
- *
- * Returns: { success: true } or { error: "..." }
- */
+export const runtime = "nodejs";
+
+const readChatId = async (req) => {
+  try {
+    const body = await req.json();
+    return body?.chatId;
+  } catch {
+    return new URL(req.url).searchParams.get("chatId");
+  }
+};
+
 export async function POST(req) {
   try {
-    let chatId;
+    const chatId = await readChatId(req);
 
-    // Try to parse JSON body first
-    try {
-      const body = await req.json();
-      chatId = body?.chatId;
-    } catch (jsonErr) {
-      // If JSON parsing fails (empty body or text/plain content-type from sendBeacon),
-      // try to get chatId from URL parameters
-      const url = new URL(req.url);
-      chatId = url.searchParams.get("chatId");
+    if (!isValidId(chatId, { prefix: "guest-" })) {
+      return Response.json({ error: "Valid chatId is required" }, { status: 400 });
     }
 
-    if (!chatId) {
-      return new Response(
-        JSON.stringify({ error: "chatId is required" }),
-        { status: 400 }
-      );
+    const chatRef = adminDb.collection("demochats").doc(chatId);
+    const chatSnap = await chatRef.get();
+    if (!chatSnap.exists) {
+      return Response.json({ error: "Chat not found" }, { status: 404 });
     }
 
-    
-
-    // Mark chat as ended in Firestore using setDoc with merge
-    const chatRef = doc(collection(firestore, "demochats"), chatId);
-    await setDoc(
-      chatRef,
+    await chatRef.set(
       {
         ended: true,
         endedAt: new Date(),
       },
-      { merge: true }
+      { merge: true },
     );
 
-    
-
-    return new Response(
-      JSON.stringify({ success: true }),
-      { status: 200 }
-    );
+    return Response.json({ success: true }, { status: 200 });
   } catch (error) {
-    console.error("Error in POST /api/demo/chat-end:", error);
+    console.error("Error in POST /api/demo/chat-end:", error.message);
 
-    return new Response(
-      JSON.stringify({
+    return Response.json(
+      {
         success: false,
         error: error.message || "Failed to mark chat as ended",
-      }),
-      { status: 500 }
+      },
+      { status: 500 },
     );
   }
 }

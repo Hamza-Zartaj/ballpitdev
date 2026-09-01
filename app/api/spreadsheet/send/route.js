@@ -1,57 +1,59 @@
-// app/api/spreadsheet/send/route.js
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
+import { readJsonBody } from "@/app/utils/apiValidation";
 
-import { sendToGoogleSheets } from "@/app/services/spreadsheetService";
-import enrichTranscriptWithContacts from "@/app/utils/contactEnrichment";
+export const runtime = "nodejs";
 
-/**
- * POST /api/spreadsheet/send
- * Sends transcript data to Google Sheets
- * Body: { transcriptData } - The transcript data object
- * Returns: { success: true/false, message: "..." }
- */
 export const POST = async (req) => {
   try {
-    const body = await req.json();
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
+
+    const body = await readJsonBody(req, { maxBytes: 1024 * 1024 });
     const { transcriptData } = body;
 
     if (!transcriptData) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: "transcriptData is required",
-        }),
-        { status: 400 }
+      return Response.json(
+        { success: false, error: "transcriptData is required" },
+        { status: 400 },
       );
     }
 
-    
+    const metadata = transcriptData.metadata || {};
+    const participantIds = [
+      transcriptData.participants?.host,
+      transcriptData.participants?.guest,
+      metadata.hostId,
+      metadata.guestId,
+    ].filter(Boolean);
 
-    // Enrich transcript data with contact info + verification
-    const enrichedTranscriptData = await enrichTranscriptWithContacts(
-      transcriptData
-    );
+    if (!participantIds.includes(user.uid)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
 
-    // Send to Google Sheets
+    const [{ sendToGoogleSheets }, { default: enrichTranscriptWithContacts }] = await Promise.all([
+      import("@/app/services/spreadsheetService"),
+      import("@/app/utils/contactEnrichment"),
+    ]);
+
+    const enrichedTranscriptData = await enrichTranscriptWithContacts(transcriptData);
     const result = await sendToGoogleSheets(enrichedTranscriptData);
 
-    
-
-    return new Response(
-      JSON.stringify({
+    return Response.json(
+      {
         success: true,
         message: "Data sent to Google Sheets successfully",
-        result: result,
-      }),
-      { status: 200 }
+        result,
+      },
+      { status: 200 },
     );
   } catch (error) {
-    console.error(`Error in POST /api/spreadsheet/send:`, error);
-    return new Response(
-      JSON.stringify({
+    console.error("Error in POST /api/spreadsheet/send:", error.message);
+    return Response.json(
+      {
         success: false,
         error: error.message || "Failed to send data to Google Sheets",
-      }),
-      { status: 500 }
+      },
+      { status: error.status || 500 },
     );
   }
 };

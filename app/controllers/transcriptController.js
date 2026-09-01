@@ -1,3 +1,5 @@
+import "server-only";
+
 import db from "../models/db";
 import { sendToGoogleSheets } from "../services/spreadsheetService";
 import enrichTranscriptWithContacts from "../utils/contactEnrichment";

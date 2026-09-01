@@ -3,7 +3,10 @@
  * Handles verification codes, password resets, and transcript delivery
  */
 
-import { Resend } from 'resend';
+import "server-only";
+
+import { Resend } from "resend";
+import { escapeHtml } from "@/app/utils/apiValidation";
 
 let resendClient;
 
@@ -19,7 +22,7 @@ const getResendClient = () => {
   return resendClient;
 };
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'hello@ballpitt.com';
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "hello@ballpitt.com";
 
 /**
  * Send verification code via email
@@ -186,8 +189,8 @@ export async function sendTranscriptEmail(email, transcriptData) {
       .slice(0, 10) // Show last 10 messages
       .map((msg) => `
         <div style="margin: 10px 0; padding: 10px; background: ${msg.sender === 'host' ? '#e3f2fd' : '#f5f5f5'}; border-radius: 4px;">
-          <strong>${msg.sender === 'host' ? 'You' : msg.senderName || 'Visitor'}:</strong><br>
-          ${msg.text || ''}
+          <strong>${escapeHtml(msg.sender === 'host' ? 'You' : msg.senderName || 'Visitor')}:</strong><br>
+          ${escapeHtml(msg.text || '')}
         </div>
       `)
       .join('');
@@ -235,7 +238,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
 
               <div class="info-box">
                 <strong>Chat Details:</strong><br>
-                <p><strong>Chat ID:</strong> ${chatId || 'N/A'}</p>
+                <p><strong>Chat ID:</strong> ${escapeHtml(chatId || 'N/A')}</p>
                 <p><strong>Message Count:</strong> ${messageCount}</p>
               </div>
 
@@ -244,7 +247,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
                   ? `
                 <div class="summary">
                   <strong>📝 Chat Summary:</strong><br>
-                  ${chatSummary}
+                  ${escapeHtml(chatSummary)}
                 </div>
               `
                   : ''

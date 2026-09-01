@@ -1,162 +1,168 @@
 // app/api/sms/send/route.js
 
 import { sendTranscriptEmail } from "@/app/services/emailService";
-import db from "@/app/models/db";
-import { doc, collection, setDoc } from "firebase/firestore";
-import { firestore } from "@/app/config/firebase";
+import { adminDb } from "@/app/config/firebase-admin";
+import { isValidId } from "@/app/utils/apiValidation";
 
-/**
- * POST /api/sms/send
- *
- * Sends the chat transcript summary via email to the host's email address.
- *
- * Body: { chatId: string }
- *
- * Flow:
- *   1. Look up demoUser → get creatorId (host)
- *   2. Look up host user → get email
- *   3. Fetch transcript from Firestore
- *   4. Format & send via Resend email service
- */
-export async function POST(req) {
+export const runtime = "nodejs";
+
+const EMAIL_RETRY_AFTER_MS = 5 * 60 * 1000;
+
+const readChatId = async (req) => {
   try {
-    let chatId;
+    const body = await req.json();
+    return body?.chatId;
+  } catch {
+    return new URL(req.url).searchParams.get("chatId");
+  }
+};
 
-    // Try to parse JSON body first
-    try {
-      const body = await req.json();
-      chatId = body?.chatId;
-    } catch (jsonErr) {
-      // If JSON parsing fails (empty body or text/plain content-type from sendBeacon),
-      // try to get chatId from URL parameters
-      const url = new URL(req.url);
-      chatId = url.searchParams.get("chatId");
+const getTranscriptByChatId = async (chatId) => {
+  const snap = await adminDb
+    .collection("chatTranscripts")
+    .where("chatId", "==", chatId)
+    .limit(1)
+    .get();
+
+  if (snap.empty) return null;
+  return { id: snap.docs[0].id, ...snap.docs[0].data() };
+};
+
+export async function POST(req) {
+  let chatId;
+
+  try {
+    chatId = await readChatId(req);
+
+    if (!isValidId(chatId, { prefix: "guest-" })) {
+      return Response.json({ error: "Valid chatId is required" }, { status: 400 });
     }
 
-    if (!chatId) {
-      return new Response(
-        JSON.stringify({ error: "chatId is required" }),
-        { status: 400 }
-      );
-    }
+    const chatRef = adminDb.collection("demochats").doc(chatId);
+    const gate = await adminDb.runTransaction(async (transaction) => {
+      const chatSnap = await transaction.get(chatRef);
+      if (!chatSnap.exists) {
+        return { ok: false, status: 404, body: { error: "Chat not found" } };
+      }
 
-    
+      const chat = chatSnap.data();
+      if (!chat.creatorId) {
+        return { ok: false, status: 404, body: { error: "Could not determine host for this chat" } };
+      }
 
-    // 1. Get demoUser to find the host (creator)
-    let hostId;
-    try {
-      const demoUser = await db.demoUsers.get(chatId);
-      hostId = demoUser?.creatorId;
-      
-    } catch (err) {
-      console.error(`Error fetching demoUser for chatId ${chatId}:`, err);
-    }
+      if (chat.transcriptEmailSent === true) {
+        return { ok: false, status: 200, body: { success: true, skipped: true, reason: "Transcript email already sent" } };
+      }
 
-    if (!hostId) {
-      console.error(`POST /api/sms/send: Could not determine host for chatId ${chatId}`);
-      return new Response(
-        JSON.stringify({ error: "Could not determine host for this chat" }),
-        { status: 404 }
-      );
-    }
+      const sendingAt = chat.transcriptEmailSendingAt?.toDate?.() || chat.transcriptEmailSendingAt;
+      if (sendingAt && Date.now() - new Date(sendingAt).getTime() < EMAIL_RETRY_AFTER_MS) {
+        return { ok: false, status: 202, body: { success: true, skipped: true, reason: "Transcript email already queued" } };
+      }
 
-    // 2. Get host user → check email
-    let hostUser;
-    try {
-      hostUser = await db.users.getByUid(hostId);
-      
-    } catch (err) {
-      console.error(`Error fetching host user ${hostId}:`, err);
-    }
-
-    if (!hostUser?.email) {
-      
-      return new Response(
-        JSON.stringify({
-          success: false,
-          skipped: true,
-          reason: "No email address configured for host",
-        }),
-        { status: 200 }
-      );
-    }
-
-    // 3. Fetch transcript
-    let transcript;
-    try {
-      transcript = await db.transcripts.getByChatId(chatId);
-      
-    } catch (err) {
-      console.error(`Error fetching transcript for chatId ${chatId}:`, err);
-    }
-
-    if (!transcript) {
-      console.error(`POST /api/sms/send: Transcript not found for chatId ${chatId}`);
-      return new Response(
-        JSON.stringify({ error: "Transcript not found for this chat" }),
-        { status: 404 }
-      );
-    }
-
-    // 4. Format transcript for email - map fields to match email template expectations
-    const formattedTranscript = {
-      ...transcript,
-      messageCount: transcript.metadata?.messageCount || transcript.messages?.length || 0,
-      // Filter out AI messages and format for email
-      messages: (transcript.messages || [])
-        .filter((msg) => !msg.isAI) // Remove AI messages
-        .map((msg) => ({
-          ...msg,
-          // Map 'content' field to 'text' for email template
-          text: msg.content || msg.text || '',
-          // Map 'author' to 'sender' for email template  
-          sender: 'guest',
-          // Use author as senderName for email template
-          senderName: msg.author || 'Visitor',
-        })),
-    };
-
-    
-
-    // 5. Send via Resend email service
-    const result = await sendTranscriptEmail(hostUser.email, formattedTranscript);
-
-    
-
-    // 6. Mark chat as ended now that email has been sent
-    try {
-      const chatRef = doc(collection(firestore, "demochats"), chatId);
-      await setDoc(
+      transaction.set(
         chatRef,
         {
+          transcriptEmailStatus: "sending",
+          transcriptEmailSendingAt: new Date(),
+        },
+        { merge: true },
+      );
+
+      return { ok: true, chat };
+    });
+
+    if (!gate.ok) {
+      return Response.json(gate.body, { status: gate.status });
+    }
+
+    const hostSnap = await adminDb
+      .collection("users")
+      .where("uid", "==", gate.chat.creatorId)
+      .limit(1)
+      .get();
+
+    const hostUser = hostSnap.empty ? null : hostSnap.docs[0].data();
+    if (!hostUser?.email) {
+      await chatRef.set(
+        {
+          transcriptEmailStatus: "skipped",
+          transcriptEmailSkippedAt: new Date(),
           ended: true,
           endedAt: new Date(),
         },
-        { merge: true }
+        { merge: true },
       );
-      
-    } catch (err) {
-      console.error(`Error marking chat as ended after email for chatId ${chatId}:`, err);
+
+      return Response.json(
+        { success: false, skipped: true, reason: "No email address configured for host" },
+        { status: 200 },
+      );
     }
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        messageId: result.messageId,
-        to: hostUser.email,
-      }),
-      { status: 200 }
-    );
-  } catch (error) {
-    console.error("Error in POST /api/sms/send:", error);
+    const transcript = await getTranscriptByChatId(chatId);
+    if (!transcript) {
+      await chatRef.set(
+        {
+          transcriptEmailStatus: "failed",
+          transcriptEmailError: "Transcript not found",
+          transcriptEmailFailedAt: new Date(),
+        },
+        { merge: true },
+      );
 
-    // Don't fail hard — email is a nice-to-have, not critical
-    return new Response(
-      JSON.stringify({
+      return Response.json({ error: "Transcript not found for this chat" }, { status: 404 });
+    }
+
+    const formattedTranscript = {
+      ...transcript,
+      messageCount: transcript.metadata?.messageCount || transcript.messages?.length || 0,
+      messages: (transcript.messages || [])
+        .filter((msg) => !msg.isAI)
+        .map((msg) => ({
+          ...msg,
+          text: msg.content || msg.text || "",
+          sender: msg.author === `demo-${chatId}` ? "host" : "guest",
+          senderName: msg.author === `demo-${chatId}` ? "Host" : "Visitor",
+        })),
+    };
+
+    const result = await sendTranscriptEmail(hostUser.email, formattedTranscript);
+    if (!result.success) {
+      throw new Error(result.error || "Failed to send transcript email");
+    }
+
+    await chatRef.set(
+      {
+        ended: true,
+        endedAt: new Date(),
+        transcriptEmailSent: true,
+        transcriptEmailSentAt: new Date(),
+        transcriptEmailStatus: "sent",
+      },
+      { merge: true },
+    );
+
+    return Response.json({ success: true, messageId: result.messageId }, { status: 200 });
+  } catch (error) {
+    console.error("Error in POST /api/sms/send:", error.message);
+
+    if (chatId && isValidId(chatId, { prefix: "guest-" })) {
+      await adminDb.collection("demochats").doc(chatId).set(
+        {
+          transcriptEmailStatus: "failed",
+          transcriptEmailError: error.message || "Failed to send transcript email",
+          transcriptEmailFailedAt: new Date(),
+        },
+        { merge: true },
+      ).catch(() => {});
+    }
+
+    return Response.json(
+      {
         success: false,
         error: error.message || "Failed to send transcript email",
-      }),
-      { status: 500 }
+      },
+      { status: 500 },
     );
   }
 }

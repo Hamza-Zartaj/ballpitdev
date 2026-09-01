@@ -1,5 +1,7 @@
 "use server";
 
+import "server-only";
+
 import { firestore } from "@/app/config/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
 

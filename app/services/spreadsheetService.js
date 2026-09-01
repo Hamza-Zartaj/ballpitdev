@@ -1,3 +1,5 @@
+import "server-only";
+
 // app/services/spreadsheetService.js
 
 import { google } from "googleapis";
@@ -483,4 +485,6 @@ export const sendToGoogleSheets = async (transcriptData) => {
   }
 };
 
-export default { sendToGoogleSheets };
+const spreadsheetService = { sendToGoogleSheets };
+
+export default spreadsheetService;
