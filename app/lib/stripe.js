@@ -1,3 +1,5 @@
+import "server-only";
+
 /**
  * Stripe SDK singleton — server-side only.
  *

@@ -1,33 +1,20 @@
 /**
- * ============================================================================
- * Delete Account — POST /api/stripe/delete-account
- * ============================================================================
- *
- * Accepts { uid } in request body.
- * 1. Cancels any active Stripe subscription immediately
- * 2. Delegates full Firestore + Auth cleanup to userController.deleteUser()
- *
- * The Stripe Customer object is intentionally kept for record-keeping.
- * ============================================================================
+ * Delete Account - POST /api/stripe/delete-account
  */
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
 import { adminDb } from "@/app/config/firebase-admin";
-import userController from "@/app/controllers/userController";
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
 export async function POST(req) {
   try {
-    const { uid } = await req.json();
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
-    if (!uid) {
-      return NextResponse.json({ error: "uid is required" }, { status: 400 });
-    }
-
-    // ── Step 1: Fetch user data before deletion ─────────────────────────
     const snap = await adminDb
       .collection("users")
-      .where("uid", "==", uid)
+      .where("uid", "==", user.uid)
       .limit(1)
       .get();
 
@@ -35,54 +22,45 @@ export async function POST(req) {
     if (!snap.empty) {
       userData = snap.docs[0].data();
 
-      // ── Step 2: Archive user to deletedUsers collection ───────────────
       try {
-        await adminDb.collection("deletedUsers").add({
-          uid: uid,
+        await adminDb.collection("deletedAccounts").add({
+          originalUid: user.uid,
+          uid: user.uid,
           email: userData.email || null,
           name: userData.name || null,
           stripeCustomerId: userData.stripeCustomerId || null,
           subscriptionId: userData.subscriptionId || null,
           subscriptionStatus: userData.subscriptionStatus || null,
           priceId: userData.priceId || null,
+          hadTrial: ["trialing", "active", "canceled", "past_due"].includes(
+            userData.subscriptionStatus,
+          ),
           deletedAt: new Date(),
           reason: "user_requested",
         });
-        
       } catch (archiveErr) {
-        console.warn(
-          "[Delete Account] Failed to archive user:",
-          archiveErr.message
-        );
-        // Don't block deletion if archiving fails
+        console.warn("[Delete Account] Failed to archive user:", archiveErr.message);
       }
 
-      // ── Step 3: Cancel Stripe subscription if exists ──────────────────
       if (userData.subscriptionId) {
         try {
           await stripe.subscriptions.cancel(userData.subscriptionId);
-          
         } catch (stripeErr) {
-          // Subscription may already be canceled — that's fine
           if (stripeErr.code !== "resource_missing") {
-            console.warn(
-              "[Delete Account] Stripe cancel warning:",
-              stripeErr.message
-            );
+            console.warn("[Delete Account] Stripe cancel warning:", stripeErr.message);
           }
         }
       }
     }
 
-    // ── Step 4: Full user deletion (Auth + Firestore via existing controller)
-    const result = await userController.deleteUser(uid);
-
+    const { default: userController } = await import("@/app/controllers/userController");
+    const result = await userController.deleteUser(user.uid);
     return NextResponse.json(result);
   } catch (err) {
-    console.error("[Delete Account] Error:", err);
+    console.error("[Delete Account] Error:", err.message);
     return NextResponse.json(
       { error: err.message || "Failed to delete account" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

@@ -1,33 +1,37 @@
 /**
- * ============================================================================
- * Create Checkout Session — POST /api/stripe/create-checkout-session
- * ============================================================================
- *
- * Creates a Stripe Checkout Session with a subscription price (monthly or
- * yearly), a 7-day trial (card required), and proper success/cancel URLs
- * so the user is redirected back to the app after payment.
- *
- * Body: { uid, email, plan: "monthly" | "yearly" }
- * Returns: { url } — the Stripe-hosted checkout page URL
- * ============================================================================
+ * Create Checkout Session - POST /api/stripe/create-checkout-session
  */
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
 import { adminDb } from "@/app/config/firebase-admin";
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
+
+const allowedPlans = new Set(["monthly", "yearly"]);
+
+const collectionHasEmail = async (collectionName, email) => {
+  const snap = await adminDb
+    .collection(collectionName)
+    .where("email", "==", email)
+    .limit(1)
+    .get();
+  return !snap.empty;
+};
 
 export async function POST(req) {
   try {
-    const { uid, email, plan } = await req.json();
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
-    if (!uid || !plan) {
+    const { plan } = await req.json();
+
+    if (!allowedPlans.has(plan)) {
       return NextResponse.json(
-        { error: "uid and plan are required" },
-        { status: 400 }
+        { error: "plan must be monthly or yearly" },
+        { status: 400 },
       );
     }
 
-    // Pick the right price ID
     const priceId =
       plan === "monthly"
         ? process.env.NEXT_PUBLIC_STRIPE_MONTHLY_PRICE_ID
@@ -36,91 +40,69 @@ export async function POST(req) {
     if (!priceId) {
       return NextResponse.json(
         { error: `Price ID not configured for plan: ${plan}` },
-        { status: 500 }
+        { status: 500 },
       );
     }
 
-    // ── Step 1: Find existing Stripe customer ──────────────────────────
-    // Check Firestore first, then search Stripe by email to avoid duplicates
-    let stripeCustomerId = null;
-    let hadPreviousSubscription = false;
-
     const snap = await adminDb
       .collection("users")
-      .where("uid", "==", uid)
+      .where("uid", "==", user.uid)
       .limit(1)
       .get();
 
-    if (!snap.empty) {
-      stripeCustomerId = snap.docs[0].data().stripeCustomerId || null;
+    if (snap.empty) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    // If no customer ID in Firestore, search Stripe by email to reuse existing customer
+    const userData = snap.docs[0].data();
+    const email = userData.email || user.email;
+    let stripeCustomerId = userData.stripeCustomerId || null;
+    let hadPreviousSubscription = false;
+
     if (!stripeCustomerId && email) {
-      const existingCustomers = await stripe.customers.list({
-        email: email,
-        limit: 1,
-      });
+      const existingCustomers = await stripe.customers.list({ email, limit: 1 });
       if (existingCustomers.data.length > 0) {
         stripeCustomerId = existingCustomers.data[0].id;
-        
       }
     }
 
-    // ── Step 2: Check if this customer (or email) ever had a subscription ─
-    // If yes, they don't get another free trial
     if (stripeCustomerId) {
       const subs = await stripe.subscriptions.list({
         customer: stripeCustomerId,
         limit: 1,
-        status: "all", // includes canceled, past_due, etc.
+        status: "all",
       });
-      if (subs.data.length > 0) {
-        hadPreviousSubscription = true;
-        
-      }
+      hadPreviousSubscription = subs.data.length > 0;
     }
 
-    // Also check our deletedUsers collection for this email
     if (!hadPreviousSubscription && email) {
-      const deletedSnap = await adminDb
-        .collection("deletedUsers")
-        .where("email", "==", email)
-        .limit(1)
-        .get();
-      if (!deletedSnap.empty) {
-        hadPreviousSubscription = true;
-        
-      }
+      hadPreviousSubscription =
+        (await collectionHasEmail("deletedAccounts", email)) ||
+        (await collectionHasEmail("deletedUsers", email));
     }
 
     let baseUrl = process.env.APP_URL || process.env.VERCEL_URL || "http://localhost:3000";
-    // Ensure baseUrl has a scheme
     if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
-      // VERCEL_URL and custom domains don't have scheme, so add https
       baseUrl = `https://${baseUrl}`;
     }
 
-    // ── Step 3: Build session params ──────────────────────────────────────
     const sessionParams = {
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${baseUrl}/checkout?success=true`,
       cancel_url: `${baseUrl}/checkout?canceled=true`,
-      client_reference_id: uid,
+      client_reference_id: user.uid,
       subscription_data: {
-        metadata: { firebaseUid: uid },
+        metadata: { firebaseUid: user.uid },
       },
-      payment_method_collection: "always", // card required for trial
-      metadata: { firebaseUid: uid },
+      payment_method_collection: "always",
+      metadata: { firebaseUid: user.uid },
     };
 
-    // Only give trial to genuinely new customers
     if (!hadPreviousSubscription) {
       sessionParams.subscription_data.trial_period_days = 7;
     }
 
-    // Reuse existing Stripe customer, or let Stripe create one
     if (stripeCustomerId) {
       sessionParams.customer = stripeCustomerId;
     } else {
@@ -128,13 +110,12 @@ export async function POST(req) {
     }
 
     const session = await stripe.checkout.sessions.create(sessionParams);
-
     return NextResponse.json({ url: session.url });
   } catch (err) {
-    console.error("[Checkout Session] Error:", err);
+    console.error("[Checkout Session] Error:", err.message);
     return NextResponse.json(
       { error: err.message || "Failed to create checkout session" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

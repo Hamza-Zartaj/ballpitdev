@@ -1,33 +1,20 @@
 /**
- * ============================================================================
- * Sync Subscription — POST /api/stripe/sync
- * ============================================================================
- *
- * Manually pulls the latest subscription data from Stripe and updates
- * the Firestore user document. Use this when webhooks weren't received
- * (e.g. during local dev without Stripe CLI) or as a recovery mechanism.
- *
- * Body: { uid }
- * Returns: { status, subscriptionId, ... } or { error }
- * ============================================================================
+ * Sync Subscription - POST /api/stripe/sync
  */
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
 import { adminDb } from "@/app/config/firebase-admin";
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
 export async function POST(req) {
   try {
-    const { uid } = await req.json();
+    const { user, response } = await requireAuthenticatedUser(req);
+    if (response) return response;
 
-    if (!uid) {
-      return NextResponse.json({ error: "uid is required" }, { status: 400 });
-    }
-
-    // Find the Firestore user
     const snap = await adminDb
       .collection("users")
-      .where("uid", "==", uid)
+      .where("uid", "==", user.uid)
       .limit(1)
       .get();
 
@@ -39,7 +26,6 @@ export async function POST(req) {
     const userData = userDoc.data();
     let stripeCustomerId = userData.stripeCustomerId;
 
-    // If no stripeCustomerId stored, try to find by email in Stripe
     if (!stripeCustomerId && userData.email) {
       const customers = await stripe.customers.list({
         email: userData.email,
@@ -47,34 +33,30 @@ export async function POST(req) {
       });
       if (customers.data.length > 0) {
         stripeCustomerId = customers.data[0].id;
-        
       }
     }
 
     if (!stripeCustomerId) {
       return NextResponse.json(
-        { error: "No Stripe customer found for this user", tip: "Make sure the Stripe customer email matches the user email in Firestore" },
-        { status: 404 }
+        { error: "No Stripe customer found for this user" },
+        { status: 404 },
       );
     }
 
-    // Fetch all active subscriptions for this customer
     const subscriptions = await stripe.subscriptions.list({
       customer: stripeCustomerId,
       status: "all",
       limit: 10,
     });
 
-    // Pick the most relevant subscription (active > trialing > others)
     const priorityOrder = ["active", "trialing", "past_due", "incomplete", "canceled"];
-    const sorted = subscriptions.data.sort((a, b) => {
-      return priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status);
-    });
+    const sorted = subscriptions.data.sort(
+      (a, b) => priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status),
+    );
 
-    const subscription = sorted[0]; // best match
+    const subscription = sorted[0];
 
     if (!subscription) {
-      // No subscriptions at all — clear the fields
       await userDoc.ref.update({
         stripeCustomerId,
         subscriptionStatus: "none",
@@ -93,7 +75,6 @@ export async function POST(req) {
       });
     }
 
-    // Map and update
     const statusMap = {
       trialing: "trialing",
       active: "active",
@@ -107,12 +88,13 @@ export async function POST(req) {
 
     const mappedStatus = statusMap[subscription.status] || "none";
     const isActiveOrTrialing = mappedStatus === "active" || mappedStatus === "trialing";
+    const priceId = subscription.items?.data?.[0]?.price?.id || null;
 
     await userDoc.ref.update({
       stripeCustomerId,
       subscriptionStatus: mappedStatus,
       subscriptionId: subscription.id,
-      priceId: subscription.items?.data?.[0]?.price?.id || null,
+      priceId,
       subscriptionEndDate: subscription.current_period_end
         ? new Date(subscription.current_period_end * 1000)
         : null,
@@ -120,23 +102,21 @@ export async function POST(req) {
       updatedAt: new Date(),
     });
 
-    
-
     return NextResponse.json({
       synced: true,
       stripeCustomerId,
       subscriptionStatus: mappedStatus,
       subscriptionId: subscription.id,
-      priceId: subscription.items?.data?.[0]?.price?.id || null,
+      priceId,
       currentPeriodEnd: subscription.current_period_end
         ? new Date(subscription.current_period_end * 1000).toISOString()
         : null,
     });
   } catch (err) {
-    console.error("[Stripe Sync] Error:", err);
+    console.error("[Stripe Sync] Error:", err.message);
     return NextResponse.json(
       { error: err.message || "Failed to sync subscription" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
