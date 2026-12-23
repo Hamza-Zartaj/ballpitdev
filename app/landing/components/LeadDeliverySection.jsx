@@ -12,7 +12,7 @@ const TRANSCRIPT = [
 
 export default function LeadDeliverySection() {
   return (
-    <section className="w-full py-16 sm:py-24 bg-[#FAF9F6]">
+    <section className="w-full py-16 sm:py-24 bg-white">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
         <div>
           <h2 className="text-4xl sm:text-5xl text-gray-900 font-cabinet">From first hello to your inbox</h2>

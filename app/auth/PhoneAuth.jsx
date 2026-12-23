@@ -411,7 +411,7 @@ export default function PhoneAuth({ signupOnly = false, heading, chatClassName =
             </div>
           </div>
 
-          <div ref={chatRef} role="log" aria-live="polite" className={`${chatClassName} overflow-y-auto p-4 space-y-3 bg-[#FAF9F6]`}>
+          <div ref={chatRef} role="log" aria-live="polite" className={`${chatClassName} overflow-y-auto p-4 space-y-3 bg-gray-50`}>
             {messages.map((message, index) => (
               <motion.div
                 key={index}

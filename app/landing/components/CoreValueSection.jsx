@@ -20,7 +20,7 @@ const VALUES = [
 
 export default function CoreValueSection() {
   return (
-    <section id="features" className="w-full py-16 sm:py-24 bg-[#FAF9F6] scroll-mt-8">
+    <section id="features" className="w-full py-16 sm:py-24 bg-white scroll-mt-8">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <h2 className="text-4xl sm:text-5xl text-gray-900 font-cabinet text-center">Why Ballpitt works</h2>
         <ul className="mt-12 grid md:grid-cols-3 gap-10">

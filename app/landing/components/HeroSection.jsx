@@ -10,7 +10,7 @@ const CHAT = [
 
 export default function HeroSection() {
   return (
-    <section id="hero" className="w-full bg-[#FAF9F6] pt-32 sm:pt-40 pb-16 sm:pb-24">
+    <section id="hero" className="w-full bg-white pt-32 sm:pt-40 pb-16 sm:pb-24">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-14 items-center">
         <div className="text-center lg:text-left">
           <h1 className="text-5xl sm:text-6xl lg:text-7xl text-gray-900 leading-[1.05] font-cabinet">
@@ -36,7 +36,7 @@ export default function HeroSection() {
               <p className="text-base font-bold text-gray-900">Alex&apos;s Assistant</p>
               <p className="text-xs text-green-700">Online</p>
             </div>
-            <div className="p-4 pb-10 space-y-3 bg-[#FAF9F6]">
+            <div className="p-4 pb-10 space-y-3 bg-gray-50">
               {CHAT.map(({ text, isVisitor }) => (
                 <p
                   key={text}
