@@ -151,26 +151,6 @@ export const DemoUserUpdateSchema = DemoChatUpdateSchema;
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 5. FIRESTORE — "notifications" collection
-// ─────────────────────────────────────────────────────────────────────────────
-/**
- * Collection : notifications    Doc ID : Auto-generated
- */
-export const NotificationCreateSchema = z.object({
-  sender:    z.string().optional().default(""),                 // "" = system
-  receiver:  z.string().min(1),                                 // → users.uid
-  type:      z.boolean().optional().default(false),             // true=user, false=system
-  isRead:    z.boolean().optional().default(false),
-  message:   z.string().optional().default(""),                 // notification content
-  createdAt: z.any().optional(),
-});
-
-export const NotificationUpdateSchema = NotificationCreateSchema
-  .partial()
-  .extend({ updatedAt: z.any().optional() });
-
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 6. FIRESTORE — "chatTranscripts" collection
 // ─────────────────────────────────────────────────────────────────────────────
 /**
@@ -258,23 +238,6 @@ export const RealtimeDemoMessageSchema = z.object({
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 10. REALTIME DATABASE — Legacy cron message format (DEPRECATED)
-// ─────────────────────────────────────────────────────────────────────────────
-/**
- * KNOWN INCONSISTENCY: cron writes { text, sender, timestamp }
- * while the main app writes { content, author, created_at }.
- * This schema exists for documentation — new code should use
- * RealtimeMessageSchema instead.
- */
-export const LegacyCronMessageSchema = z.object({
-  text:       z.string(),
-  sender:     z.string().min(1),
-  timestamp:  z.any(),                                          // ServerTimestamp
-  isAI:       z.boolean().optional().default(true),
-});
-
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 11. FIRESTORE — "deletedAccounts" collection
 // ─────────────────────────────────────────────────────────────────────────────
 /**
@@ -302,7 +265,6 @@ export const COLLECTIONS = Object.freeze({
   CHATS:             "chats",
   DEMO_CHATS:        "demochats",              // MERGED: now includes guest profile + chat metadata
   DEMO_USERS:        "demochats",              // LEGACY alias (use DEMO_CHATS instead)
-  NOTIFICATIONS:     "notifications",
   CHAT_TRANSCRIPTS:  "chatTranscripts",
   DELETED_ACCOUNTS:  "deletedAccounts",
 });
@@ -324,22 +286,10 @@ export const RTDB_PATHS = Object.freeze({
 /**
  *  users.uid ─────────────┬──→ chats.users[]
  *                         ├──→ chats.lastMessageAuthor
- *                         ├──→ notifications.sender / .receiver
  *                         ├──→ demoUsers.creatorId
  *                         ├──→ chatTranscripts.participants.host
  *                         └──→ RTDB: messages/[chatId]/[msg].author
  *
  *  chats (doc ID) ────────→ RTDB messages/{chatId}, chatTranscripts.chatId
  *  demoChats (doc ID) ────→ RTDB demoMessages/{chatId}, chatTranscripts.chatId
- */
-
-
-// ═════════════════════════════════════════════════════════════════════════════
-// NOTES
-// ═════════════════════════════════════════════════════════════════════════════
-/**
- * 1. Persona flags: personaSetting.enablePersona (primary) vs
- *    personaConfig.enablePersona (legacy cron). Consolidate to personaSetting.
- *
- * 2. Cron messages use { text, sender, timestamp } — see LegacyCronMessageSchema.
  */

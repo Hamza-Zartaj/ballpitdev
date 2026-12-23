@@ -43,8 +43,6 @@ import {
   DemoChatUpdateSchema,
   DemoUserCreateSchema,
   DemoUserUpdateSchema,
-  NotificationCreateSchema,
-  NotificationUpdateSchema,
   ChatTranscriptCreateSchema,
   RealtimeMessageSchema,
   RealtimeDemoMessageSchema,
@@ -256,39 +254,6 @@ const db = {
   // Legacy aliases for backwards compatibility (all point to demochats now)
   demoChats: null, // Initialized below
   demoUsers: null, // Initialized below
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // NOTIFICATIONS
-  // ═══════════════════════════════════════════════════════════════════════════
-  notifications: {
-    create: async (rawData) => {
-      const data = validateAndStamp(NotificationCreateSchema, rawData);
-      const docRef = doc(collection(firestore, COLLECTIONS.NOTIFICATIONS));
-      await setDoc(docRef, data);
-      return docRef.id;
-    },
-
-    getByReceiver: async (userId) => {
-      const q = query(
-        collection(firestore, COLLECTIONS.NOTIFICATIONS),
-        where("receiver", "==", userId)
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    },
-
-    markAllRead: async (userId) => {
-      const q = query(
-        collection(firestore, COLLECTIONS.NOTIFICATIONS),
-        where("receiver", "==", userId)
-      );
-      const snap = await getDocs(q);
-      const promises = snap.docs.map((d) =>
-        updateDoc(d.ref, { isRead: true, updatedAt: new Date() })
-      );
-      await Promise.all(promises);
-    },
-  },
 
   // ═══════════════════════════════════════════════════════════════════════════
   // CHAT TRANSCRIPTS

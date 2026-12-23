@@ -1,28 +1,10 @@
-import { doc, getDoc, query, where, getDocs, collection, setDoc } from "firebase/firestore";
-import {firestore} from '@/app/config/firebase'
+import { collection, doc, getDoc, setDoc } from "firebase/firestore";
+import { firestore } from "@/app/config/firebase";
 
-const getById = async (collectionName, docId) => {
-  const collectionRef = collection(firestore, collectionName)
-  const docRef = doc(collectionRef, docId);
-  const _doc = await getDoc(docRef);
-  return _doc.data();
-};
+const getById = async (collectionName, docId) =>
+  (await getDoc(doc(collection(firestore, collectionName), docId))).data();
 
-const getByField = async (collectionName, field, value) => {
-  const q = query(collectionName, where(field, "==", value));
-  const querySnapshot = await getDocs(q);
-  return querySnapshot.docs.map((doc) => doc.data());
-};
+const updateOne = async (collectionName, docId, data) =>
+  setDoc(doc(collection(firestore, collectionName), docId), data, { merge: true });
 
-const insertOne = async (collectionName, data) => {
-  const docRef = await addDoc(collectionName, data);
-  return docRef.id;
-};
-
-const updateOne = async (collectionName, docId, data) => {
-  const collectionRef = collection(firestore, collectionName)
-  const docRef = doc(collectionRef, docId);
-  await setDoc(docRef, data, {merge: true});
-};
-
-export { getById, getByField, insertOne, updateOne };
+export { getById, updateOne };

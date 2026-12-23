@@ -19,12 +19,11 @@ import {
 } from "firebase/database";
 import { useEffect, useState } from "react";
 
-const portfolioMode =
-	process.env.NODE_ENV !== "production" &&
-	process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
+import { isDemoMode } from "@/app/utils/demoMode";
+import { SAMPLE_CHATS } from "@/app/utils/sampleData";
 
 // helper to fetch last message + status from a generic path
-async function getLastMessageAndStatus(path) {
+async function getLastMessageAndStatus(database, path, onlinePath) {
 	// last message
 	const msgSnap = await rtdbGet(
 		rtdbQuery(rtdbRef(database, `${path}`), rtdbLimit(1))
@@ -32,7 +31,7 @@ async function getLastMessageAndStatus(path) {
 	const lastMsg = Object.values(msgSnap.val() || {})[0] || null;
 
 	// online status
-	const statusSnap = await rtdbGet(rtdbRef(database, `demoOnline/${path}`));
+	const statusSnap = await rtdbGet(rtdbRef(database, onlinePath));
 	const online = statusSnap.val() === true;
 
 	// Format content for display in chat list
@@ -62,7 +61,6 @@ async function getLastMessageAndStatus(path) {
 
 export default function useChatList(userId, currentUser) {
 	const [chats, setChats] = useState([]);
-	const [stories, setStories] = useState([]);
 	const [loading, setLoading] = useState(true);
 
 	function toMillis(ts) {
@@ -87,31 +85,14 @@ export default function useChatList(userId, currentUser) {
 	useEffect(() => {
 		if (!userId || !currentUser) return;
 
-		if (portfolioMode) {
-			setChats([
-				{
-					id: "portfolio-chat-1",
-					name: "Sarah Mitchell",
-					avatar: "/fallback.png",
-					status: "online",
-					lastMessage: "Thanks, that sounds perfect.",
-					timestamp: new Date().toISOString(),
-					unreadCount: 2,
-					isAI: false,
-					isDemo: false,
-				},
-				{
-					id: "portfolio-chat-2",
-					name: "Michael Chen",
-					avatar: "/fallback.png",
-					status: "offline",
-					lastMessage: "I would like to learn more about pricing.",
-					timestamp: new Date(Date.now() - 86400000).toISOString(),
-					unreadCount: 0,
-					isAI: true,
-					isDemo: true,
-				},
-			]);
+		if (isDemoMode) {
+			setChats(
+				SAMPLE_CHATS.map(({ messages, ...chat }) => ({
+					...chat,
+					lastMessage: messages.at(-1).content,
+					timestamp: messages.at(-1).time,
+				}))
+			);
 			setLoading(false);
 			return;
 		}
@@ -149,12 +130,12 @@ export default function useChatList(userId, currentUser) {
 						const userDoc = userDocs.docs[0]?.data() || {};
 
 						// **new**: fetch avatar via your API
-						let avatarUrl = "/fallback.png";
+						let avatarUrl = null;
 						try {
 							const avRes = await fetch(`/api/avatar?id=${otherId}`);
 							if (avRes.ok) {
 								const { avatar } = await avRes.json();
-								avatarUrl = avatar || avatarUrl;
+								avatarUrl = avatar?.downloadURL || avatar || null;
 							}
 						} catch (e) {
 							console.warn("Could not fetch avatar for", otherId, e);
@@ -164,12 +145,12 @@ export default function useChatList(userId, currentUser) {
 
 						// get last message & status from RTDB under “messages/{chatId}”
 						const { content, timestamp, status, isAI } =
-							await getLastMessageAndStatus(`messages/${chatId}`);
+							await getLastMessageAndStatus(database, `messages/${chatId}`, `online/${otherId}`);
 
 						return {
 							id: chatId,
 							name: userDoc.name || "Unknown",
-							avatar: avatarUrl || "/fallback.png",
+							avatar: avatarUrl,
 							status,
 							lastMessage: content,
 							timestamp,
@@ -195,16 +176,16 @@ export default function useChatList(userId, currentUser) {
 
 						// get last message & status under "demoMessages/{demoId}"
 						const { content, timestamp, status, isAI } =
-							await getLastMessageAndStatus(`demoMessages/${demoId}`);
+							await getLastMessageAndStatus(database, `demoMessages/${demoId}`, `demoOnline/${demoId}`);
 
 						// All metadata now in same document (merged)
 						return {
 							id: demoId,
 							name: dc.uid,
-							avatar: dc.avatar,
+							avatar: null, // guests have no photo
 							status,
 							lastMessage: content || dc.lastMessage || null,
-							time: timestamp || dc.lastMessageTime,
+							timestamp: timestamp || dc.lastMessageTime,
 							unreadCount: dc.unread || 0,
 							isAI,
 							isDemo: true,
@@ -213,9 +194,9 @@ export default function useChatList(userId, currentUser) {
 				);
 
 				// 3) Combine and sort by timestamp descending
-				const combined = [...realChats, ...demoChats].sort(
-					(a, b) => toMillis(b.timestamp) - toMillis(a.timestamp)
-				);
+				const combined = [...realChats, ...demoChats]
+					.map((chat) => ({ ...chat, timestamp: toMillis(chat.timestamp) }))
+					.sort((a, b) => b.timestamp - a.timestamp);
 				setChats(combined);
 				setLoading(false);
 			} catch (err) {
@@ -232,5 +213,5 @@ export default function useChatList(userId, currentUser) {
 		return () => unsubscribe?.();
 	}, [userId, currentUser]);
 
-	return { chats, loading, stories };
+	return { chats, loading };
 }
