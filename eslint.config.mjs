@@ -9,7 +9,6 @@ const compat = new FlatCompat({
 });
 
 const eslintConfig = [
-  ...compat.extends("next/core-web-vitals"),
   {
     ignores: [
       ".next/**",
@@ -20,10 +19,14 @@ const eslintConfig = [
       "next-env.d.ts",
     ],
   },
+  ...compat.extends("next/core-web-vitals"),
   {
+    // Without this pattern ESLint silently skips every .jsx file.
+    files: ["**/*.{js,jsx,mjs}"],
     rules: {
       "@next/next/no-img-element": "off",
       "react/no-unescaped-entities": "off",
+      "no-undef": "error",
     },
   },
 ];
