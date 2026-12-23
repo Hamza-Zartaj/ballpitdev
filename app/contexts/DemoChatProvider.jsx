@@ -28,13 +28,13 @@ import { collection, getDocs, where } from "firebase/firestore";
 import { getById, updateOne } from "../utils/firebase/firestore";
 import fetchAllMessages from "../utils/fetchAllMessages";
 
-const DemoChatContext = createContext();
+export const DemoChatContext = createContext();
 
 export const MSG_SENT = 0;
 export const MSG_READ = 1;
 
 // Inactivity timeout duration (75 seconds)
-const INACTIVITY_TIMEOUT_MS = 75 * 1000;
+export const INACTIVITY_TIMEOUT_MS = 75 * 1000;
 
 export const DemoChatProvider = ({ children, chatId, guest, host }) => {
   const [messages, setMessages] = useState([]);
@@ -62,29 +62,20 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
     chatEndedRef.current = chatEnded;
   }, [chatEnded]);
 
-  // Keep messagesRef in sync with messages state
-  useEffect(() => {
-    messagesRef.current = messages;
-  }, [messages]);
-
   // Keep recipientHasPersonaEnabledRef in sync with state
   useEffect(() => {
     recipientHasPersonaEnabledRef.current = recipientHasPersonaEnabled;
   }, [recipientHasPersonaEnabled]);
 
   const mountTimeRef = useRef(Date.now());
-  const transcriptSavedRef = useRef(false); // Track if transcript has been saved
-  const sessionEndQueuedRef = useRef(false); // Track if end-of-session handlers have been queued (prevent duplicates)
   const saveTranscriptRef = useRef(null); // Ref to bridge ordering between endChat and saveTranscript
   const pathname = usePathname();
   const previousPathnameRef = useRef(pathname);
-  const messagesRef = useRef([]); // Always-current messages for use in unload handlers
-  const demoUserRef = useRef(null); // Cached demoUser metadata for unload handlers
 
   /**
    * End the chat session:
    *  1. Save the transcript to Firestore and spreadsheet
-   *  2. Send SMS notification to the host
+   *  2. Email the transcript to the host (the route name is historical)
    *  3. Mark chat as ended (blocks further messages)
    *  4. Clear the inactivity timer
    */
@@ -101,7 +92,7 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
 
     
 
-    // 1. Save transcript first (so it's available for SMS and spreadsheet)
+    // 1. Save the transcript first: the email is built from it
     if (saveTranscriptRef.current) {
       try {
         await saveTranscriptRef.current();
@@ -111,20 +102,18 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
       }
     }
 
-    // 2. Send SMS/WhatsApp notification to host
+    // 2. Email the host
     try {
-      const smsRes = await fetch("/api/sms/send", {
+      await fetch("/api/sms/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ chatId }),
       });
-      const smsData = await smsRes.json();
-      
     } catch (err) {
-      console.error(`Error sending SMS for chatId ${chatId}:`, err);
+      console.error(`Error emailing transcript for chatId ${chatId}:`, err);
     }
 
-    // 3. Mark chat as ended LAST (after transcript and SMS are done)
+    // 3. Mark chat as ended LAST (after the transcript and email are done)
     if (chatId) {
       try {
         await updateOne("demochats", chatId, { ended: true, endedAt: new Date() });
@@ -348,7 +337,6 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
         if (demoUser?.name) {
           setRecipientName(demoUser.name);
         }
-        demoUserRef.current = demoUser || null; // Cache for unload handlers
       } catch (e) {
         console.warn("Could not load demoUser for name:", e);
       }
@@ -460,10 +448,12 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
         const lastSnap = await get(query(messagesRef, limitToLast(10)));
         const history = Object.values(lastSnap.val() || {})
           .filter((m) => m.type === "text")
-          .map((m) => ({ role: m.isAI ? "assistant" : "user", content: m.content }));
+          .map((m) => ({
+            role: m.author === `guest-${chatId}` ? "user" : "assistant",
+            content: m.content,
+          }));
 
-        const personaUserId = host || chatId;
-        const res = await fetch(`/api/users/persona/test?id=${personaUserId}`, {
+        const res = await fetch(`/api/users/persona/test?id=${chatId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: msg.content, chatHistory: history }),
@@ -518,7 +508,7 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
             unread: 1,
           });
         }
-        setTyping(false, `guest-${chatId}`);
+        setTyping(false, `demo-${chatId}`);
       }
 
       // 3) finally reset unread
@@ -527,6 +517,8 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
 
     const childAddedListener = onChildAdded(messagesRef, handleNewMessage);
     return () => off(messagesRef, "child_added", childAddedListener);
+    // Subscribes once per chat: re-running would answer the same guest message twice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
   /**
@@ -609,7 +601,7 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
         console.error("  → Error pushing demo message:", err);
       }
     },
-    [chatId, resetInactivityTimer]
+    [chatId, guest, resetInactivityTimer]
   );
 
   /**
@@ -636,141 +628,6 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
    */
   useEffect(() => {
     setRecipientHasPersonaEnabled(true);
-  }, [chatId]);
-
-  /**
-   * Build payload synchronously from currently held refs for use in unload handlers.
-   * Returns null if there is nothing worth saving.
-   */
-  const buildTranscriptPayload = useCallback(() => {
-    if (wasAlreadyEndedRef.current) return null;
-    if (!chatId) return null;
-
-    const currentMessages = messagesRef.current;
-    // Don't save if there are no messages yet — chat hasn't actually started
-    if (!currentMessages || currentMessages.length === 0) return null;
-
-    const demoUser = demoUserRef.current;
-
-    let baseUrl = "";
-    if (typeof window !== "undefined" && window.location?.origin) {
-      baseUrl = window.location.origin;
-    } else if (process.env.NEXT_PUBLIC_SITE_URL) {
-      baseUrl = process.env.NEXT_PUBLIC_SITE_URL;
-    }
-    const normalizedBaseUrl = baseUrl?.replace(/\/$/, "");
-    let instantChatLink = null;
-    if (demoUser?.creatorId) {
-      const relativeLink = `/instantChat/${demoUser.creatorId}/${chatId}`;
-      instantChatLink =
-        normalizedBaseUrl && normalizedBaseUrl !== ""
-          ? `${normalizedBaseUrl}${relativeLink}`
-          : relativeLink;
-    }
-
-    const metadata = {
-      createdAt: new Date(),
-      endedAt: new Date(),
-      hostId: demoUser?.creatorId || null,
-      guestId: chatId,
-      host: `demo-${chatId}`,
-      guest: `guest-${chatId}`,
-      instantChatLink,
-    };
-
-    return {
-      chatId,
-      chatType: "instant",
-      messages: currentMessages,
-      metadata,
-    };
-  }, [chatId]);
-
-  /**
-   * Attempt to save transcript using fetch with keepalive:true.
-   * keepalive requests are honoured by the browser even after the page is torn down.
-   * Note: We don't use sendBeacon fallback here as it doesn't handle large JSON payloads properly.
-   */
-  const saveTranscriptKeepalive = useCallback(() => {
-    if (wasAlreadyEndedRef.current) {
-      
-      return;
-    }
-    const payload = buildTranscriptPayload();
-    if (!payload) {
-      
-      return;
-    }
-
-    
-    fetch("/api/transcripts/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      keepalive: true, // ← survives page close / navigation
-    }).catch((err) =>
-      console.error("[saveTranscriptKeepalive] keepalive fetch failed:", err)
-    );
-  }, [buildTranscriptPayload]);
-
-  /**
-   * Send SMS notification using keepalive fetch.
-   * This is called when the chat ends (either via normal flow or page close).
-   * Only sends if the chat has actually started (has messages).
-   */
-  const sendSmsKeepalive = useCallback(() => {
-    // Don't send SMS if chat hasn't started yet or was already ended
-    if (wasAlreadyEndedRef.current || !chatId) {
-      
-      return;
-    }
-    if (!messagesRef.current || messagesRef.current.length === 0) {
-      
-      return;
-    }
-
-    
-    try {
-      fetch("/api/sms/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chatId }),
-        keepalive: true, // ← survives page close / navigation
-      }).catch((err) =>
-        console.error("keepalive SMS send failed:", err)
-      );
-    } catch (err) {
-      console.error("[sendSmsKeepalive] Exception:", err);
-      // sendBeacon fallback for environments that don't support keepalive
-      if (navigator?.sendBeacon) {
-        
-        navigator.sendBeacon(`/api/sms/send?chatId=${encodeURIComponent(chatId)}`);
-      }
-    }
-  }, [chatId]);
-
-  /* Only marks as closed if the chat has actually started (has messages).
-   */
-  const markChatClosedKeepalive = useCallback(() => {
-    // Don't mark as closed if chat hasn't started yet or was already ended
-    if (wasAlreadyEndedRef.current || !chatId) return;
-    if (!messagesRef.current || messagesRef.current.length === 0) return;
-
-    try {
-      fetch("/api/demo/chat-end", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chatId }),
-        keepalive: true, // ← survives page close / navigation
-      }).catch((err) =>
-        console.error("keepalive chat-end failed:", err)
-      );
-    } catch (err) {
-      // sendBeacon fallback for environments that don't support keepalive
-      if (navigator?.sendBeacon) {
-        navigator.sendBeacon(`/api/demo/chat-end?chatId=${encodeURIComponent(chatId)}`);
-      }
-    }
   }, [chatId]);
 
   // Handle route changes (Next.js client-side navigation)

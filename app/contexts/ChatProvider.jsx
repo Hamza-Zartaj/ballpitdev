@@ -333,6 +333,8 @@ export const ChatProvider = ({ children }) => {
     return () => {
       off(messagesRef, "child_added", childAddedListener);
     };
+    // `blur` is left out so that switching tabs does not resubscribe and answer twice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, chatId, recipientHasPersonaEnabled, recipientId]);
 
   /**
@@ -734,9 +736,11 @@ export const ChatProvider = ({ children }) => {
       sendMessage,
       typingUsers,
       setTyping,
+      writeTyping,
       onlineUsers,
       recipientId,
       recipientName,
+      loading,
       url,
       recipientHasPersonaEnabled,
     ]

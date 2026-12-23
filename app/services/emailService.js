@@ -186,10 +186,9 @@ export async function sendTranscriptEmail(email, transcriptData) {
 
     // Format messages for email display
     const messagesHTML = messages
-      .slice(0, 10) // Show last 10 messages
       .map((msg) => `
         <div style="margin: 10px 0; padding: 10px; background: ${msg.sender === 'host' ? '#e3f2fd' : '#f5f5f5'}; border-radius: 4px;">
-          <strong>${escapeHtml(msg.sender === 'host' ? 'You' : msg.senderName || 'Visitor')}:</strong><br>
+          <strong>${escapeHtml(msg.senderName || 'Visitor')}:</strong><br>
           ${escapeHtml(msg.text || '')}
         </div>
       `)
@@ -233,7 +232,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
           <body>
             <div class="container">
               <div class="header">
-                <h2>💬 Chat Transcript</h2>
+                <h2>Chat Transcript</h2>
               </div>
 
               <div class="info-box">
@@ -246,7 +245,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
                 chatSummary
                   ? `
                 <div class="summary">
-                  <strong>📝 Chat Summary:</strong><br>
+                  <strong>Chat Summary:</strong><br>
                   ${escapeHtml(chatSummary)}
                 </div>
               `
@@ -254,7 +253,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
               }
 
               <div class="messages">
-                <strong>📧 Message Exchange:</strong>
+                <strong>Message Exchange:</strong>
                 ${messagesHTML || '<p style="color: #999;">No messages in this chat.</p>'}
               </div>
 

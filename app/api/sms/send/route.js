@@ -117,12 +117,11 @@ export async function POST(req) {
       ...transcript,
       messageCount: transcript.metadata?.messageCount || transcript.messages?.length || 0,
       messages: (transcript.messages || [])
-        .filter((msg) => !msg.isAI)
         .map((msg) => ({
           ...msg,
           text: msg.content || msg.text || "",
           sender: msg.author === `demo-${chatId}` ? "host" : "guest",
-          senderName: msg.author === `demo-${chatId}` ? "Host" : "Visitor",
+          senderName: msg.isAI ? "AI assistant" : msg.author === `demo-${chatId}` ? "You" : "Visitor",
         })),
     };
 

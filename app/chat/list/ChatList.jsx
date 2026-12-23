@@ -1,82 +1,61 @@
 "use client";
-import MenuBar from "@/app/components/MenuBar";
 import moment from "moment";
+import Link from "next/link";
+import Avatar from "@/app/components/Avatar";
 import Header from "@/app/components/Header";
-import { useRouter } from "next/navigation";
+import MenuBar from "@/app/components/MenuBar";
 
-const ChatListItem = ({
-  name,
-  status,
-  lastMessage,
-  unreadCount,
-  time,
-  onClick,
-  isAI,
-}) => {
-  
+const formatTime = (timestamp) =>
+  timestamp
+    ? moment(timestamp).calendar({
+        sameDay: "HH:mm",
+        lastDay: "[Yesterday]",
+        lastWeek: "ddd",
+        sameElse: "D MMM",
+      })
+    : "";
 
-  return (
-    <div
-      className="flex w-full mb-4 items-center cursor-pointer transition-all hover:bg-gray-50 p-2 rounded-lg"
-      onClick={onClick}
-    >
-      <div className="flex flex-grow flex-col ml-4 max-sm:max-w-full">
-        <div className="flex w-full justify-between items-center">
-          <h1 className="text-[16px] font-medium">{name}</h1>
-          <p className="text-Primary-500 text-[12px]">
-            {moment(time).format("HH:mm")}
-          </p>
+const ChatListItem = ({ id, name, avatar, status, lastMessage, unreadCount, timestamp, isAI }) => (
+  <Link href={`/chat/${id}`} className="flex items-center gap-4 p-3 rounded-xl hover:bg-gray-50">
+    <div className="relative flex-shrink-0 w-12 h-12">
+      <Avatar src={avatar} className="w-12 h-12 rounded-full object-cover" />
+      {status === "online" && (
+        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-600 border-2 border-white" role="img" aria-label="Online" />
+      )}
+    </div>
+    <div className="flex-1 min-w-0">
+      <div className="flex justify-between items-baseline gap-3">
+        <h2 className="text-base font-medium truncate">{name}</h2>
+        <span className="text-xs text-gray-600 flex-shrink-0">{formatTime(timestamp)}</span>
+      </div>
+      <div className="flex justify-between items-center gap-3">
+        <div className="flex items-center min-w-0">
+          {isAI && <img className="h-4 w-4 mr-1.5" src="/assets/svgs/ai-persona.svg" alt="AI" />}
+          <p className="text-sm text-gray-600 truncate">{lastMessage || "No messages yet"}</p>
         </div>
-        <div className="flex w-full justify-between items-center">
-          <div className="flex items-center max-sm:max-w-full max-sm:w-full max-sm:text-ellipsis">
-            {isAI && (
-              <img
-                className="h-4 w-4 mr-1.5"
-                src="/assets/svgs/ai-persona.svg"
-              />
-            )}
-            <p className="text-[14px] text-gray-600 truncate max-w-[45vw] sm:max-w-[300px]">
-              {lastMessage || "No message"}
-            </p>
-          </div>
-          {unreadCount > 0 && (
-            <span className="text-white bg-Primary-500 text-[12px] rounded-full h-5 min-w-5 w-5 flex items-center justify-center px-[6px]">
-              {unreadCount}
-            </span>
-          )}
-        </div>
+        {unreadCount > 0 && (
+          <span
+            className="text-white bg-Primary-500 text-xs rounded-full h-5 min-w-5 flex-shrink-0 flex items-center justify-center px-1.5"
+            aria-label={`${unreadCount} unread`}
+          >
+            {unreadCount}
+          </span>
+        )}
       </div>
     </div>
-  );
-};
+  </Link>
+);
 
-const ChatList = ({ chatList, stories }) => {
-  const router = useRouter();
-  return (
-    <div className="flex flex-col h-dvh bg-white">
-      <Header text="Chat" />
-      <div className="flex-grow overflow-auto pt-20 pb-10">
-        <hr className="border-gray-100" />
-        <div className="p-4">
-          {chatList.map((item) => (
-            <ChatListItem
-              key={item.id}
-              onClick={() => {
-                router.push(`/chat/${item.id}`);
-              }}
-              name={item.name}
-              status={item.status}
-              lastMessage={item.lastMessage}
-              unreadCount={item.unreadCount}
-              time={item.time}
-              isAI={item.isAI}
-            />
-          ))}
-        </div>
-      </div>
-      <MenuBar />
+const ChatList = ({ chatList }) => (
+  <div className="flex flex-col h-dvh bg-white">
+    <Header text="Chat" />
+    <div className="flex-grow overflow-auto pt-[90px] pb-[100px] px-3">
+      {chatList.map((chat) => (
+        <ChatListItem key={chat.id} {...chat} />
+      ))}
     </div>
-  );
-};
+    <MenuBar />
+  </div>
+);
 
 export default ChatList;

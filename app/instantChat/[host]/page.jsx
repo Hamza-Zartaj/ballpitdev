@@ -1,9 +1,9 @@
-// app/instantChat/[host]/page.jsx
 "use client";
 
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Spinner } from "@/app/components/Spinner";
+import { isDemoMode } from "@/app/utils/demoMode";
 
 export default function InstantChatEntry() {
   const { host } = useParams();
@@ -16,6 +16,11 @@ export default function InstantChatEntry() {
     if (!host || hasRun.current || host.startsWith("guest-")) return;
 
     hasRun.current = true;
+
+    if (isDemoMode) {
+      router.replace(`/instantChat/${host}/guest-demo`);
+      return;
+    }
 
     const setupDemo = async () => {
       try {
@@ -49,7 +54,7 @@ export default function InstantChatEntry() {
 
   if (noSubscription) {
     return (
-      <div className="flex flex-col items-center justify-center h-full px-6 text-center">
+      <div className="flex flex-col items-center justify-center min-h-dvh px-6 text-center">
         <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-5">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="10" />
@@ -66,8 +71,8 @@ export default function InstantChatEntry() {
   }
 
   return (
-    <div className="flex items-center justify-center h-full">
-      {loading ? <Spinner /> : <p className="text-red-600">Could not create demo chat.</p>}
+    <div className="flex items-center justify-center min-h-dvh">
+      {loading ? <Spinner /> : <p className="text-red-600">This chat could not be started. Please try again.</p>}
     </div>
   );
 }

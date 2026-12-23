@@ -10,7 +10,7 @@ const NoChats = () => {
     <>
       <Header text="Chat" />
       <div className="w-full flex justify-center items-center flex-grow flex-col p-8">
-        <img className="w-30 h-40 mb-4" src="/assets/svgs/no-chats.svg" />
+        <img className="w-30 h-40 mb-4" src="/assets/svgs/no-chats.svg" alt="" />
         <h1 className="mb-2">No chats yet</h1>
         <p className="text-center">
           You haven't started any chats yet. Once you do, your conversations

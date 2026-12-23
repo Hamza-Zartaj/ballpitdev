@@ -7,7 +7,7 @@ const ChatHeader = ({ name, status, avatar, showBackButton = true }) => {
 	return (
 		<div className="w-full h-10 flex my-4">
 			{showBackButton && (
-				<button className="p-2.5 mr-4" onClick={() => router.back()}>
+				<button className="p-2.5 mr-4" aria-label="Back" onClick={() => router.back()}>
 					<img
 						loading="lazy"
 						src={avatar}
