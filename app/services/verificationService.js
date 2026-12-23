@@ -15,10 +15,6 @@ function codeRef(email) {
   return adminDb.collection("verificationCodes").doc(sanitizeEmailForFirebase(email));
 }
 
-export function normalizePhoneNumber(phoneNumber = "") {
-  return String(phoneNumber).replace(/\D/g, "");
-}
-
 export function generateVerificationCode() {
   return randomInt(100000, 1000000).toString();
 }
@@ -77,12 +73,4 @@ export async function verifyCode(email, enteredCode) {
 
   await ref.delete();
   return { valid: true };
-}
-
-export async function clearVerificationCode(email) {
-  if (!email) {
-    throw new Error("Email is required");
-  }
-
-  await codeRef(email).delete();
 }
