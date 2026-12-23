@@ -145,7 +145,7 @@ function ProfileView() {
 							<div className="flex items-center gap-2 mb-3">
 								<img src="/assets/svgs/globe.svg" alt="Website" className="w-4 h-4" />
 								<a
-									href={userData.businessUrl}
+									href={/^https?:\/\//i.test(userData.businessUrl) ? userData.businessUrl : `https://${userData.businessUrl}`}
 									target="_blank"
 									rel="noopener noreferrer"
 									className="text-sm text-Primary-500 hover:underline truncate">

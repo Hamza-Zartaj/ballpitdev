@@ -17,7 +17,8 @@ Implemented authentication controls include:
 - Firebase Admin session-cookie verification for server-side session checks.
 - Shared authentication helpers in `app/utils/serverAuth.js`.
 - Middleware protection for dashboard, profile, checkout, chat, persona, and selected API paths.
-- Route-level authentication for private operations such as chat creation, AI replies, billing, avatar updates, and account deletion.
+- Route-level authentication for private operations such as persona settings, profile changes, billing and account deletion.
+- Email codes tied to one exact address and one purpose, checked in a transaction with five attempts. Signup checks the code again on the server.
 
 ## Authorization / Ownership
 
@@ -25,9 +26,9 @@ Ballpitt enforces ownership checks in application code before accessing or modif
 
 Examples verified in source include:
 
-- Regular chat reads require the authenticated user's UID to be present in the chat's `users` array.
-- Regular chat creation requires the submitted creator ID to match the authenticated user.
-- Demo/guest chat update and delete operations require the authenticated user to be the chat creator.
+- Profile updates accept a fixed list of fields. Subscription fields and the email can't be changed from the browser.
+- Persona settings, including the business instructions, are readable and writable only by their owner.
+- Other people see only a host's name and assistant name.
 - Billing Portal and checkout routes load the authenticated user's Firestore record before performing Stripe operations.
 
 The current source does not implement role-based permissions, so this document does not describe the app as RBAC-based.
@@ -70,13 +71,13 @@ Shared input handling is implemented in `app/utils/apiValidation.js`:
 - `toSafeText` truncates user-controlled text before reuse in selected prompts or stored fields.
 - `escapeHtml` escapes transcript email content before rendering HTML.
 
-Multiple route handlers use bounded JSON parsing and explicit field validation for auth, signup, chat, transcript, avatar, persona, email verification, and password reset flows.
+Multiple route handlers use bounded JSON parsing and explicit field validation for signup, guest chat, transcript, persona, profile, email verification, and password reset flows.
 
 ## Guest Chat Security
 
 Guest chat creation is handled server-side. The route validates the host identifier, loads the host from Firestore, verifies that the host has active or trialing subscription state, and creates a guest chat record in Firestore with generated guest identifiers.
 
-Public guest responses are shaped to avoid returning full private host records. Guest chat updates and deletion remain protected by authenticated ownership checks for the host. AI responses for guest chats rely on server-side host and subscription validation instead of trusting arbitrary client-supplied persona state.
+Public guest responses are shaped to avoid returning full private host records. AI responses for guest chats rely on server-side host and subscription validation instead of trusting arbitrary client-supplied persona state.
 
 ## Transcript Security
 
@@ -84,12 +85,11 @@ Transcript persistence uses server-side message retrieval before saving transcri
 
 Verified controls include:
 
-- Regular transcript saves require an authenticated participant in the chat.
-- Instant transcript saves require a valid guest chat ID and existing guest chat record.
-- Transcript data is normalized before storage.
+- Transcript saves require a valid guest chat ID and existing guest chat record.
+- A chat in which the visitor wrote nothing is not saved or emailed.
+- Hosts can switch the emails off in their profile settings.
 - Transcript email delivery uses a Firestore transaction gate to avoid duplicate sends and overlapping retry attempts.
 - Transcript email rendering escapes message text and related transcript fields.
-- Instant transcript enrichment avoids looking up a guest account email for public guest chats.
 
 ## AI Access Controls
 
@@ -101,9 +101,9 @@ Implemented AI protections include:
 - Persona data loaded from server-side user or guest chat records.
 - Conversation history normalized and bounded before Gemini requests.
 - Text fields truncated before inclusion in prompts.
-- AI replies only for a signed-in host or an open guest chat.
+- AI replies only for a host testing their own assistant, or an open guest chat.
 - Host subscription checks before paid hosted or guest persona responses.
-- Optional persona image sharing constrained to configured image references.
+- Photos are sent only from the host's gallery, and only while the sharing switch is on.
 
 The current source does not implement distributed rate limiting, custom model training, fine-tuning, vector search, or RAG.
 
@@ -117,7 +117,9 @@ Verified controls include:
 - Authenticated checkout session creation tied to the authenticated Firebase UID.
 - Billing Portal session creation only for the authenticated user's linked Stripe customer.
 - Webhook signature verification using Stripe's raw request body handling.
-- Each Stripe event is processed once, even if Stripe delivers it again.
+- Each Stripe event is processed once, even if Stripe delivers it again. A failed one is retried.
+- Someone with a running subscription can't start a second one.
+- An account is deleted only after its subscriptions are canceled.
 - Subscription state synchronized into Firestore by webhook handlers.
 - Subscription status fields used by application access checks.
 
@@ -131,10 +133,8 @@ Demo mode skips login because it holds no real data. It only runs when `NEXT_PUB
 
 Verified privacy-oriented behavior includes:
 
-- Session status responses return a minimal user shape.
 - Guest chat public responses use a reduced guest chat shape.
 - Transcript email HTML escapes user-controlled content.
-- Instant transcript contact enrichment avoids retrieving a guest email for public guest chats.
 
 ## Security Headers
 
@@ -169,11 +169,12 @@ A current `npm audit --json` run reports:
 | Critical | 0 |
 | Total | 20 |
 
-The reported fixes require major-version upgrades of `firebase`, `resend`, `zod` and `next`, so they were not forced. The repository should not be described as vulnerability-free.
+The reported fixes require major-version upgrades of `firebase`, `resend` and `next`, so they were not forced. The repository should not be described as vulnerability-free.
 
 ## Known Limitations
 
-- No `firestore.rules` file is currently committed.
+- No `firestore.rules` file is currently committed. The guest chat reads and writes `demochats`, `demoMessages` and `demoTyping` from the browser, so those need rules.
+- Deleting an account does not remove its uploaded files from Firebase Storage.
 - The public routes that send verification codes and transcript emails have a cooldown per email or chat, but no rate limit per visitor.
 - Subscriptions can be matched to a user by email when Stripe sends no user ID.
 - Dependency audit findings remain because npm's proposed fixes require breaking or major-version remediation.

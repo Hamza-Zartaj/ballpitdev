@@ -9,7 +9,7 @@ Guidance for Claude Code in this repo. Migrated from Codex; there was no AGENTS.
 Details: `docs/ARCHITECTURE.md` and `docs/SECURITY.md` (read them before touching auth, Stripe or chat).
 
 ## Tech stack
-Next.js 15.5 App Router, React 18, **plain JS/JSX** (not TS; `checkJs: false`), Tailwind 3, Framer Motion, zod 3, Firebase (Auth, Firestore, Realtime DB, Storage) + firebase-admin, Stripe, Gemini via `@google/genai`, Resend (email), `googleapis` (Sheets export). npm only; `.npmrc` sets `legacy-peer-deps=true`.
+Next.js 15.5 App Router, React 18, **plain JS/JSX** (not TS; `checkJs: false`), Tailwind 3, Framer Motion, Firebase (Auth, Firestore, Realtime DB, Storage) + firebase-admin, Stripe, Gemini via `@google/genai`, Resend (email), `googleapis` (Sheets export). npm only; `.npmrc` sets `legacy-peer-deps=true`.
 
 ## Commands
 ```
@@ -17,9 +17,9 @@ npm ci               # install
 npm run dev          # demo mode on, via the committed .env.development
 npm run build / npm start
 npm run lint         # eslint, includes .jsx
-npm test             # node --test: only app/lib/stripeEvents.test.js
+npm test             # node --test: app/lib/*.test.js (photos, codes, subscriptions, Stripe events)
 npm run typecheck    # checks little, because checkJs is false
-npm audit            # 20 findings left (12 high), all need major upgrades of firebase, resend, zod or next
+npm audit            # 20 findings left (12 high), all need major upgrades of firebase, resend or next
 ```
 - Always run a production build after removing exports: dev mode doesn't catch missing imports in routes nobody opened.
 - Stop the dev server before `npm run build`; both write to `.next`.
@@ -27,28 +27,29 @@ npm audit            # 20 findings left (12 high), all need major upgrades of fi
 
 ## Folder structure
 - `middleware.js`: session-cookie gate
-- `app/api/**/route.js`: auth, avatar, chat, demo/users, sms/send, stripe, transcripts/save, users
+- `app/api/**/route.js`: auth, avatar, demo/users, sms/send, stripe, transcripts/save, users
 - `app/<page>/`: dashboard, chat, instantChat/[host], checkout, persona, profile, auth/signin, policy, terms; landing at `app/page.jsx` + `app/landing/`
 - `app/auth/PhoneAuth.jsx`: the one phone sign-up, sign-in and reset flow (landing page and `/auth/signin`)
 - `app/components/AppShell.jsx`: the app's column layout; `app/chat/common/ChatParts.jsx`: shared chat UI
 - `app/utils/demoMode.js`, `app/utils/sampleData.js`, `app/contexts/SampleChatProvider.jsx`: demo mode
-- `app/controllers/`, `app/models/`, `app/services/` (email, Sheets, verification), `app/lib/` (Stripe, event dedupe)
+- `app/controllers/` (users, transcripts), `app/services/` (email, Sheets, verification), `app/lib/` (Stripe, and small tested rules without imports)
 - `app/config/`: `firebase.js` (client; exports are null without keys), `firebase-admin.js` (server, lazy)
 
 ## Architecture notes
-- **Auth**: client Firebase Auth → `POST /api/auth/set-token` verifies the ID token and mints a 7-day session cookie `firebase-token` (httpOnly, sameSite lax, secure in prod). `middleware.js` verifies it for `/dashboard /profile /checkout /chat /persona` and `/api/chat`. Routes under **`/api/users`, `/api/transcripts`, `/api/stripe`, `/api/avatar`, `/api/auth` are not in the matcher**, so they depend entirely on route-level checks (`app/utils/serverAuth.js`: Bearer ID token or cookie, revocation-checked).
+- **Auth**: client Firebase Auth → `POST /api/auth/set-token` verifies the ID token and mints a 7-day session cookie `firebase-token` (httpOnly, sameSite lax, secure in prod). `middleware.js` verifies it for `/dashboard /profile /checkout /chat /persona`. **No `/api` route is in the matcher**, so they depend entirely on route-level checks (`app/utils/serverAuth.js`: Bearer ID token or cookie, revocation-checked).
 - **Demo mode**: on only when `NEXT_PUBLIC_PORTFOLIO_MODE=true` **and** no Firebase Admin key is set. Decided in `next.config.js` (`DEMO_MODE`) and rechecked on the server in `demoMode.js`. Works in production builds. Client code imports `isDemoMode`; Firebase is only loaded outside demo mode.
-- **Chat data**: Firestore `chats` holds metadata; Realtime DB `messages/{chatId}` holds message streams. Guest chats: Firestore `demochats` (ids prefixed `guest-`) with separate RTDB paths.
-- **Guest chat lifecycle** (called "demo" in the code, a leftover name from the dating-site era; it is the core product, not a demo): a visitor opens the host's link (`/instantChat/[host]`), and `app/contexts/DemoChatProvider.jsx` runs a **75-second client-side inactivity timer** (`INACTIVITY_TIMEOUT_MS`). When it fires, `endChat()` saves the transcript, calls `/api/sms/send` (which emails the host), then marks `demochats/{id}.ended`. Because the timer is client-side, closing the tab relies on unload handlers.
-- **AI**: every live reply goes through `POST /api/users/persona/test`. Guests pass their `guest-` chat ID (must exist and be open); hosts must be signed in. `buildSystemPrompt` includes the persona, website and qualification criteria. Model: `gemini-3.5-flash-lite`, hardcoded.
-- **Stripe**: Firestore user docs (`hasSubscription`, `subscriptionStatus`) are the source of truth for paid features. Written by `stripe/webhook` (signature-verified, raw body, each event handled once through `handleOnce`) and `stripe/sync`. `create-checkout-session` uses `client_reference_id = uid` with a 7-day trial unless a prior subscription or deleted-account record exists.
-- **Transcripts**: `api/transcripts/save` → `transcriptController` (canonical server fetch, participant check) → Firestore `chatTranscripts` → background Sheets sync + Resend email (HTML-escaped; Firestore transaction prevents duplicate guest emails). `/api/sms/send` is a legacy name: it sends email, not SMS.
+- **Chat data**: every chat is a guest chat. Firestore `demochats` (ids prefixed `guest-`) holds metadata; Realtime DB `demoMessages/{id}` and `demoTyping/{id}` hold messages and typing. The old host-to-host chat was removed 2026-12-23: nothing could start one.
+- **Server data access**: always the Admin SDK (`adminDb`, `adminRtdb`). The browser SDK has no login on the server.
+- **Guest chat lifecycle** (called "demo" in the code, a leftover name from the dating-site era; it is the core product, not a demo): a visitor opens the host's link (`/instantChat/[host]`), and `app/contexts/DemoChatProvider.jsx` runs a **75-second client-side inactivity timer** (`INACTIVITY_TIMEOUT_MS`). When it fires, `endChat()` saves the transcript, calls `/api/sms/send` (which emails the host), then marks `demochats/{id}.ended`. The guest's tab also asks for the AI replies: quick messages get one reply, and a host message cancels it.
+- **AI**: every live reply goes through `POST /api/users/persona/test`. Guests pass their `guest-` chat ID (must exist and be open); hosts must be signed in and can only test their own persona. Returns `{ message, images }` with photo tags already removed; photos are `{ url, name, type }` and only sent when `shareImage` is on (`app/lib/personaPhotos.js`). `buildSystemPrompt` includes the persona, website and qualification criteria. Model: `gemini-3.5-flash-lite`, hardcoded.
+- **Stripe**: Firestore user docs (`hasSubscription`, `subscriptionStatus`) are the source of truth for paid features. Written by `stripe/webhook` (signature-verified, raw body, each event handled once through `handleOnce`, subscription re-read from Stripe) and `stripe/sync`. `create-checkout-session` uses `client_reference_id = uid` with a 7-day trial unless a prior subscription or deleted-account record exists.
+- **Transcripts**: `api/transcripts/save` → `transcriptController` (server fetch; skipped when the visitor wrote nothing) → Firestore `chatTranscripts` → Sheets sync in `after()` + Resend email (HTML-escaped; Firestore transaction prevents duplicate guest emails). `/api/sms/send` is a legacy name: it sends email, not SMS.
 
 ## Conventions
 - JS/JSX only. Components PascalCase `.jsx`; utils/controllers camelCase `.js`; route files `route.js`; imports via `@/` alias.
 - Tailwind 3 + `app/globals.css`; no CSS modules. State via React Context + hooks (no Redux/Zustand/SWR).
 - Keep `import "server-only"` on server modules (`serverAuth`, `firebase-admin`). Never import admin code into client components.
-- API routes: validate bodies with `readJsonBody` (byte limit) + Zod/`isValidId`/`toSafeText` from `app/utils/apiValidation.js`; escape user text in emails (`escapeHtml`); return `{ error }` JSON with explicit status codes; ownership checks in code (no RBAC).
+- API routes: validate bodies with `readJsonBody` (byte limit) + `isValidId`/`toSafeText` from `app/utils/apiValidation.js`; escape user text in emails (`escapeHtml`); return `{ error }` JSON with explicit status codes; ownership checks in code (no RBAC).
 - Never commit secrets; `.env*` is gitignored except `.env.example`. Do not log credentials.
 - Existing style is mixed (quotes, semicolons, `export const X = async` vs `export async function`); match the file you are editing rather than reformatting. No Prettier config.
 
@@ -61,6 +62,7 @@ Never tested with real keys: login, payments, live AI replies, emails, uploads, 
 - Closing the tab before the 75-second timer fires means no transcript email. Needs a server-side job.
 - No per-visitor rate limiting on the public code-sending, signup and `api/sms/send` routes.
 - `stripe/webhook` `findUserDoc`, `sync` and `create-checkout-session` can match a user by email, which could link the wrong account.
+- Deleting an account leaves its uploaded files in Firebase Storage.
 - No `firestore.rules` in the repo. No CSP/HSTS/Permissions-Policy.
 - Leftover names: `demochats`, `api/demo/users`, `api/sms/send` (sends email).
 - React 18 with Next 15, installed through `legacy-peer-deps`.
@@ -89,7 +91,7 @@ Usage is limited, so each model only does the work it's needed for.
 - **Auth & sessions**: `middleware.js`, `app/utils/serverAuth.js`, `app/api/auth/*` (esp. `set-token`), and the portfolio-mode bypass. Routes outside the middleware matcher rely on route-level checks.
 - **Gemini / persona**: `api/users/persona/test`. Cost, plus prompt-injection exposure from guest-supplied text.
 - **Unauthenticated write/send paths**: `api/sms/send`, verification/password-reset/signup routes (spam cost, account enumeration).
-- **Data layer & exports**: `app/models/{db,schema}.js`, `app/config/firebase-admin.js`, `controllers/userController.js` (account deletion, profile), transcript email and Sheets export (`transcriptController`, `emailService`, `spreadsheetService`). Admin SDK bypasses Firestore rules; credentials come from env.
+- **Data layer & exports**: `app/config/firebase-admin.js`, `controllers/userController.js` (account deletion, profile), transcript email and Sheets export (`transcriptController`, `emailService`, `spreadsheetService`). Admin SDK bypasses Firestore rules; credentials come from env.
 
 ## Git Rules
 - Never commit, push, create branches, or open pull requests. I handle all Git and GitHub actions myself.

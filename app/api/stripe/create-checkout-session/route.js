@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
 import { adminDb } from "@/app/config/firebase-admin";
+import { readJsonBody } from "@/app/utils/apiValidation";
 import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
 const allowedPlans = new Set(["monthly", "yearly"]);
@@ -23,7 +24,7 @@ export async function POST(req) {
     const { user, response } = await requireAuthenticatedUser(req);
     if (response) return response;
 
-    const { plan } = await req.json();
+    const { plan } = await readJsonBody(req, { maxBytes: 4096 });
 
     if (!allowedPlans.has(plan)) {
       return NextResponse.json(
@@ -69,9 +70,15 @@ export async function POST(req) {
     if (stripeCustomerId) {
       const subs = await stripe.subscriptions.list({
         customer: stripeCustomerId,
-        limit: 1,
+        limit: 100,
         status: "all",
       });
+      if (subs.data.some(({ status }) => ["active", "trialing", "past_due", "unpaid"].includes(status))) {
+        return NextResponse.json(
+          { error: "You already have a subscription. You can manage it under Profile > Billing." },
+          { status: 409 },
+        );
+      }
       hadPreviousSubscription = subs.data.length > 0;
     }
 

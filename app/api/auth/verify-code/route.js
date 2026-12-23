@@ -1,12 +1,11 @@
 import { verifyCode } from "@/app/services/verificationService";
-import { adminDb } from "@/app/config/firebase-admin";
 import { readJsonBody } from "@/app/utils/apiValidation";
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req) {
   try {
-    const { email, code, userId } = await readJsonBody(req, { maxBytes: 4096 });
+    const { email, code } = await readJsonBody(req, { maxBytes: 4096 });
 
     if (!email || !code) {
       return Response.json(
@@ -23,26 +22,10 @@ export async function POST(req) {
       );
     }
 
-    const result = await verifyCode(normalizedEmail, String(code));
+    // Signup checks the same code again, so a verified address can't be claimed without it.
+    const result = await verifyCode("signup", normalizedEmail, String(code), { keep: true });
     if (!result.valid) {
       return Response.json({ valid: false, error: result.error }, { status: 400 });
-    }
-
-    if (userId) {
-      const usersSnapshot = await adminDb
-        .collection("users")
-        .where("uid", "==", String(userId))
-        .where("email", "==", normalizedEmail)
-        .limit(1)
-        .get();
-
-      if (!usersSnapshot.empty) {
-        await usersSnapshot.docs[0].ref.update({
-          emailVerified: true,
-          emailVerificationDate: new Date(),
-          updatedAt: new Date(),
-        });
-      }
     }
 
     return Response.json(

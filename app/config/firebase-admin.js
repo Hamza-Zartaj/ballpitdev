@@ -91,3 +91,4 @@ function lazyProxy(factory) {
 
 export const adminDb = lazyProxy(getAdminDb);
 export const adminAuth = lazyProxy(getAdminAuth);
+export const adminRtdb = lazyProxy(() => admin.database(getAdminApp()));

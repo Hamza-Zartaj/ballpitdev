@@ -283,6 +283,7 @@ export default function PhoneAuth({ signupOnly = false, heading, chatClassName =
       async () => {
         await post("/api/auth/signup", {
           email,
+          verificationCode: values.verificationCode,
           password: values.password,
           businessName: values.businessName,
           businessUrl: values.businessUrl,
@@ -297,6 +298,11 @@ export default function PhoneAuth({ signupOnly = false, heading, chatClassName =
       (err) => {
         if (/email/.test(err.code)) {
           goTo("signup", FLOWS.signup.indexOf(EMAIL_STEP));
+          setError(err.message);
+        } else if (err.code === "invalid-code") {
+          // It expired while the password was being chosen.
+          setValues((prev) => ({ ...prev, verificationCode: "" }));
+          goTo("signup", FLOWS.signup.findIndex(({ field }) => field === "verificationCode"));
           setError(err.message);
         }
       }

@@ -1,89 +1,14 @@
-// app/hooks/useChatList.js
-
-import {
-	collection,
-	getDocs,
-	onSnapshot,
-	query,
-	where,
-	orderBy,
-	limitToLast as limitToLastFirestore,
-	doc,
-	getDoc,
-} from "firebase/firestore";
-import {
-	ref as rtdbRef,
-	get as rtdbGet,
-	query as rtdbQuery,
-	limitToLast as rtdbLimit,
-} from "firebase/database";
 import { useEffect, useState } from "react";
-
 import { isDemoMode } from "@/app/utils/demoMode";
 import { SAMPLE_CHATS } from "@/app/utils/sampleData";
 
-// helper to fetch last message + status from a generic path
-async function getLastMessageAndStatus(database, path, onlinePath) {
-	// last message
-	const msgSnap = await rtdbGet(
-		rtdbQuery(rtdbRef(database, `${path}`), rtdbLimit(1))
-	);
-	const lastMsg = Object.values(msgSnap.val() || {})[0] || null;
-
-	// online status
-	const statusSnap = await rtdbGet(rtdbRef(database, onlinePath));
-	const online = statusSnap.val() === true;
-
-	// Format content for display in chat list
-	let displayContent = null;
-	if (lastMsg?.content) {
-		if (typeof lastMsg.content === "object") {
-			// Handle media messages
-			if (lastMsg.type === "media") {
-				displayContent = lastMsg.content.type === "image" ? "📷 Image" : "🎥 Video";
-			} else {
-				displayContent = "Media";
-			}
-		} else {
-			// Handle text messages
-			displayContent = lastMsg.content;
-		}
-	}
-
-	return {
-		content: displayContent,
-		timestamp: lastMsg?.created_at || null,
-		type: lastMsg?.type || "text",
-		isAI: lastMsg?.isAI || false,
-		status: online ? "online" : "offline",
-	};
-}
-
-export default function useChatList(userId, currentUser) {
+/** The host's guest chats, newest first. Updates live. */
+export default function useChatList(userId) {
 	const [chats, setChats] = useState([]);
 	const [loading, setLoading] = useState(true);
 
-	function toMillis(ts) {
-		if (!ts) return 0;
-		// Firestore Timestamp
-		if (ts.seconds != null && ts.nanoseconds != null) {
-			return ts.seconds * 1000 + Math.floor(ts.nanoseconds / 1e6);
-		}
-		// JavaScript Date
-		if (ts instanceof Date) {
-			return ts.getTime();
-		}
-		// ISO‐string or other string
-		if (typeof ts === "string") {
-			const d = Date.parse(ts);
-			return isNaN(d) ? 0 : d;
-		}
-		// Fallback
-		return 0;
-	}
-
 	useEffect(() => {
-		if (!userId || !currentUser) return;
+		if (!userId) return;
 
 		if (isDemoMode) {
 			setChats(
@@ -97,121 +22,45 @@ export default function useChatList(userId, currentUser) {
 			return;
 		}
 
-		setLoading(true);
-
-		let firestore;
-		let database;
+		let active = true;
 		let unsubscribe;
-		const initializeFirebase = async () => {
-			({ firestore, database } = await import("@/app/config/firebase"));
 
-		// 1) Listen to real user chats
-		const chatCol = collection(firestore, "chats");
-		const realChatsQuery = query(
-			chatCol,
-			where("users", "array-contains", userId)
-		);
+		const listen = async () => {
+			const { collection, onSnapshot, query, where } = await import("firebase/firestore");
+			const { firestore } = await import("@/app/config/firebase");
+			if (!active) return;
 
-		unsubscribe = onSnapshot(realChatsQuery, async (snapshot) => {
-			try {
-				// map each chat doc → chat object
-				const realChats = await Promise.all(
-					snapshot.docs.map(async (docSnap) => {
-						const chatId = docSnap.id;
-						const data = docSnap.data();
-
-						// find the other user
-						const otherId = data.users[0] === userId ? data.users[1] : data.users[0];
-
-						// fetch that user’s name & avatar
-						const userDocs = await getDocs(
-							query(collection(firestore, "users"), where("uid", "==", otherId))
-						);
-						const userDoc = userDocs.docs[0]?.data() || {};
-
-						// **new**: fetch avatar via your API
-						let avatarUrl = null;
-						try {
-							const avRes = await fetch(`/api/avatar?id=${otherId}`);
-							if (avRes.ok) {
-								const { avatar } = await avRes.json();
-								avatarUrl = avatar?.downloadURL || avatar || null;
-							}
-						} catch (e) {
-							console.warn("Could not fetch avatar for", otherId, e);
-						}
-
-						
-
-						// get last message & status from RTDB under “messages/{chatId}”
-						const { content, timestamp, status, isAI } =
-							await getLastMessageAndStatus(database, `messages/${chatId}`, `online/${otherId}`);
-
+			unsubscribe = onSnapshot(
+				query(collection(firestore, "demochats"), where("creatorId", "==", userId)),
+				(snapshot) => {
+					const list = snapshot.docs.map((doc) => {
+						const chat = doc.data();
 						return {
-							id: chatId,
-							name: userDoc.name || "Unknown",
-							avatar: avatarUrl,
-							status,
-							lastMessage: content,
-							timestamp,
-							unreadCount: data.lastMessageAuthor !== userId ? data.unread : 0,
-							isAI,
-							isDemo: false,
+							id: doc.id,
+							name: chat.demoId || doc.id,
+							lastMessage: chat.lastMessage,
+							timestamp: chat.lastMessageTime?.toMillis?.() ?? 0,
+							unreadCount: chat.unread || 0,
+							isAI: chat.lastMessageIsAI === true,
 						};
-					})
-				);
-
-				// 2) Fetch demo-users YOU created
-				const demochatSnap = await getDocs(
-					query(
-						collection(firestore, "demochats"),
-						where("creatorId", "==", currentUser.uid)
-					)
-				);
-
-				const demoChats = await Promise.all(
-					demochatSnap.docs.map(async (dcDoc) => {
-						const dc = dcDoc.data();
-						const demoId = dcDoc.id; // "guest-XXXXX"
-
-						// get last message & status under "demoMessages/{demoId}"
-						const { content, timestamp, status, isAI } =
-							await getLastMessageAndStatus(database, `demoMessages/${demoId}`, `demoOnline/${demoId}`);
-
-						// All metadata now in same document (merged)
-						return {
-							id: demoId,
-							name: dc.uid,
-							avatar: null, // guests have no photo
-							status,
-							lastMessage: content || dc.lastMessage || null,
-							timestamp: timestamp || dc.lastMessageTime,
-							unreadCount: dc.unread || 0,
-							isAI,
-							isDemo: true,
-						};
-					})
-				);
-
-				// 3) Combine and sort by timestamp descending
-				const combined = [...realChats, ...demoChats]
-					.map((chat) => ({ ...chat, timestamp: toMillis(chat.timestamp) }))
-					.sort((a, b) => b.timestamp - a.timestamp);
-				setChats(combined);
-				setLoading(false);
-			} catch (err) {
-				console.error("Error assembling chat list:", err);
-				setChats([]);
-				setLoading(false);
-			}
-		});
-
+					});
+					setChats(list.sort((a, b) => b.timestamp - a.timestamp));
+					setLoading(false);
+				},
+				(err) => {
+					console.error("Error loading the chat list:", err);
+					setLoading(false);
+				}
+			);
 		};
 
-		initializeFirebase();
+		listen();
 
-		return () => unsubscribe?.();
-	}, [userId, currentUser]);
+		return () => {
+			active = false;
+			unsubscribe?.();
+		};
+	}, [userId]);
 
 	return { chats, loading };
 }

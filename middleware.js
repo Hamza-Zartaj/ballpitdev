@@ -34,6 +34,5 @@ export const config = {
     "/checkout/:path*",
     "/chat/:path*",
     "/persona/:path*",
-    "/api/chat/:path*",
   ],
 };

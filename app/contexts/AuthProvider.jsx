@@ -11,7 +11,6 @@ export const AuthProvider = ({ children }) => {
 	const [user, setUser] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [isHydrated, setIsHydrated] = useState(false);
-	const [otpConfirm, setOtpConfirm] = useState(null);
 
 	const updateUser = (updatedFields) => {
 		setUser((prevUser) => ({
@@ -46,10 +45,8 @@ export const AuthProvider = ({ children }) => {
 						try {
 							// Fetch user data from Firestore
 							const response = await fetch(`/api/users?id=${firebaseUser.uid}`, {
-								method: "GET",
-								headers: {
-									"Content-Type": "application/json",
-								},
+								// Right after sign-in the session cookie doesn't exist yet, so send the token itself.
+								headers: { Authorization: `Bearer ${await firebaseUser.getIdToken()}` },
 							});
 
 							if (!response.ok) {
@@ -65,7 +62,6 @@ export const AuthProvider = ({ children }) => {
 									businessUrl: "",
 									qualificationCriteria: "",
 									phoneNumber: null,
-									smsPhone: null,
 									notificationstate: true,
 									personaSetting: null,
 									providerData: firebaseUser.providerData,
@@ -86,7 +82,6 @@ export const AuthProvider = ({ children }) => {
 								businessUrl: userData.businessUrl || userData.hope || "",
 								qualificationCriteria: userData.qualificationCriteria || userData.description || "",
 								phoneNumber: userData.phoneNumber,
-								smsPhone: userData.smsPhone,
 								notificationstate: userData.notificationstate,
 								personaSetting: userData.personaSetting,
 								providerData: firebaseUser.providerData,
@@ -123,7 +118,7 @@ export const AuthProvider = ({ children }) => {
 
 	return (
 		<AuthContext.Provider
-			value={{ user, loading, otpConfirm, setOtpConfirm, updateUser }}>
+			value={{ user, loading, updateUser }}>
 			{children}
 		</AuthContext.Provider>
 	);

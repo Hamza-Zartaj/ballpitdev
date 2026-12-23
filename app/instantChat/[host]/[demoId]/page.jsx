@@ -9,9 +9,6 @@ import { useDemoChat, DemoChatProvider } from "@/app/contexts/DemoChatProvider";
 import SampleChatProvider from "@/app/contexts/SampleChatProvider";
 import { Spinner } from "@/app/components/Spinner";
 import { isDemoMode } from "@/app/utils/demoMode";
-import { ref, push } from "firebase/database";
-import { database } from "@/app/config/firebase";
-import { updateOne } from "@/app/utils/firebase/firestore";
 
 /**
  * DemoChatMain: Renders the chat UI using demo context.
@@ -21,13 +18,11 @@ const DemoChatMain = () => {
     sendMessage,
     messages,
     typingUsers,
-    recipientName,
     recipientId,
     loading,
     setTyping,
     chatEnded,
     hostName,
-    hostAvatar,
     aiPersonaName,
   } = useDemoChat();
 
@@ -36,7 +31,6 @@ const DemoChatMain = () => {
   const containerRef = useRef(null);
 
   const [showConsentModal, setShowConsentModal] = useState(false);
-  const greetingSentRef = useRef(false);
 
   // Lock html/body and block all page-level scrolling (including iOS Safari)
   useEffect(() => {
@@ -159,97 +153,6 @@ const DemoChatMain = () => {
     return () => cancelAnimationFrame(rafId);
   }, [messages]);
 
-  // Send greeting message immediately when chat loads (AI-generated)
-  useEffect(() => {
-    if (!recipientId || greetingSentRef.current) return;
-    if (messages.length > 0) return;
-
-    greetingSentRef.current = true;
-
-    const sendGreeting = async () => {
-      try {
-        // Generate AI greeting using Persona API
-        // The API uses chatHistory, so we need to include a user message asking for a greeting
-        const res = await fetch(`/api/users/persona/test?id=${recipientId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message:
-              "Start the conversation with a friendly greeting that introduces what products or services you offer",
-            chatHistory: [
-              {
-                role: "user",
-                content:
-                  "Start the conversation with a friendly greeting that introduces what products or services you offer",
-              },
-            ],
-          }),
-        });
-
-        // 402 = host has no active subscription — skip AI greeting silently
-        if (res.status === 402) {
-          console.warn("Host subscription inactive — skipping AI greeting");
-          return;
-        }
-
-        if (!res.ok) {
-          throw new Error("Failed to generate greeting");
-        }
-
-        const { message: aiMessage } = await res.json();
-        const greetingText =
-          typeof aiMessage === "string"
-            ? aiMessage
-            : aiMessage?.content || "Hello! How can I help you today?";
-
-        const messagesRef = ref(database, `demoMessages/${recipientId}/`);
-        await push(messagesRef, {
-          content: greetingText,
-          type: "text",
-          author: `demo-${recipientId}`,
-          created_at: new Date().toISOString(),
-          isAI: true,
-          status: 0, // MSG_SENT
-        });
-
-        // Update chat document
-        await updateOne("demochats", recipientId, {
-          lastMessage: greetingText,
-          lastMessageAuthor: `demo-${recipientId}`,
-          lastMessageTime: new Date(),
-          unread: 1,
-        });
-      } catch (error) {
-        console.error("Error generating/sending greeting message:", error);
-        // Fallback to default greeting if AI generation fails
-        try {
-          const messagesRef = ref(database, `demoMessages/${recipientId}/`);
-          await push(messagesRef, {
-            content:
-              "Hi there! I'm here to help you learn about what we offer and answer any questions you might have. What brings you in today?",
-            type: "text",
-            author: `demo-${recipientId}`,
-            created_at: new Date().toISOString(),
-            isAI: true,
-            status: 0,
-          });
-          await updateOne("demochats", recipientId, {
-            lastMessage:
-              "Hi there! I'm here to help you learn about what we offer and answer any questions you might have. What brings you in today?",
-            lastMessageAuthor: `demo-${recipientId}`,
-            lastMessageTime: new Date(),
-            unread: 1,
-          });
-        } catch (fallbackError) {
-          console.error("Error sending fallback greeting:", fallbackError);
-        }
-      }
-    };
-
-    // Send greeting immediately
-    sendGreeting();
-  }, [recipientId, messages.length]);
-
   // ✅ Conditional rendering after all hooks
   if (!recipientId || !recipientId.startsWith("guest-")) {
     return <p className="text-red-600 p-4">This chat link is not valid.</p>;
@@ -287,10 +190,9 @@ const DemoChatMain = () => {
         }}
       >
         <ChatHeader
-          name={hostName || recipientName}
+          name={hostName || "Chat"}
           status="online"
           avatar="/assets/svgs/backbutton.svg"
-          url={hostAvatar || recipientId}
           showBackButton={false}
         />
         <hr />
@@ -299,6 +201,8 @@ const DemoChatMain = () => {
       {/* Chat area */}
       <div
         ref={chatContainerRef}
+        // A photo gets its height only after it has loaded.
+        onLoadCapture={(e) => { e.currentTarget.scrollTop = e.currentTarget.scrollHeight; }}
         data-scroll
         style={{
           flex: 1,
@@ -321,7 +225,7 @@ const DemoChatMain = () => {
                 isAI={item.isAI}
               />
             ))}
-            {typingUsers.length > 0 && <Typing name={aiPersonaName || recipientName} />}
+            {typingUsers.length > 0 && <Typing name={aiPersonaName || "The assistant"} />}
           </>
         )}
       </div>

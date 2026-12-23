@@ -2,37 +2,17 @@
 
 import { sendTranscriptEmail } from "@/app/services/emailService";
 import { adminDb } from "@/app/config/firebase-admin";
-import { isValidId } from "@/app/utils/apiValidation";
+import { isValidId, readJsonBody } from "@/app/utils/apiValidation";
 
 export const runtime = "nodejs";
 
 const EMAIL_RETRY_AFTER_MS = 5 * 60 * 1000;
 
-const readChatId = async (req) => {
-  try {
-    const body = await req.json();
-    return body?.chatId;
-  } catch {
-    return new URL(req.url).searchParams.get("chatId");
-  }
-};
-
-const getTranscriptByChatId = async (chatId) => {
-  const snap = await adminDb
-    .collection("chatTranscripts")
-    .where("chatId", "==", chatId)
-    .limit(1)
-    .get();
-
-  if (snap.empty) return null;
-  return { id: snap.docs[0].id, ...snap.docs[0].data() };
-};
-
 export async function POST(req) {
   let chatId;
 
   try {
-    chatId = await readChatId(req);
+    ({ chatId } = await readJsonBody(req, { maxBytes: 4096 }));
 
     if (!isValidId(chatId, { prefix: "guest-" })) {
       return Response.json({ error: "Valid chatId is required" }, { status: 400 });
@@ -82,7 +62,7 @@ export async function POST(req) {
       .get();
 
     const hostUser = hostSnap.empty ? null : hostSnap.docs[0].data();
-    if (!hostUser?.email) {
+    if (!hostUser?.email || hostUser.notificationstate === false) {
       await chatRef.set(
         {
           transcriptEmailStatus: "skipped",
@@ -94,12 +74,12 @@ export async function POST(req) {
       );
 
       return Response.json(
-        { success: false, skipped: true, reason: "No email address configured for host" },
+        { success: false, skipped: true, reason: "The host has no email address or switched these emails off" },
         { status: 200 },
       );
     }
 
-    const transcript = await getTranscriptByChatId(chatId);
+    const transcript = (await adminDb.collection("chatTranscripts").doc(chatId).get()).data();
     if (!transcript) {
       await chatRef.set(
         {

@@ -65,8 +65,11 @@ const ProfileSetting = () => {
 			setSuccessMessage(null);
 			setError(null);
 
+			// The email is the login, so it is shown here but can't be changed.
+			const { email, ...profile } = formData;
+
 			if (isDemoMode) {
-				updateUser(formData);
+				updateUser(profile);
 				setSuccessMessage("Saved for this visit. Demo mode doesn't store changes.");
 				return;
 			}
@@ -76,7 +79,7 @@ const ProfileSetting = () => {
 				headers: {
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify(formData),
+				body: JSON.stringify(profile),
 			});
 
 			if (!response.ok) {
@@ -140,6 +143,10 @@ const ProfileSetting = () => {
 				const errorData = await response.json();
 				throw new Error(errorData.error || "Failed to change password");
 			}
+
+			// Changing the password ends every session, this one included.
+			const { firebaseSignIn } = await import("@/app/utils/firebase/firebaseAuth");
+			await firebaseSignIn(auth.currentUser.email, passwordData.newPassword);
 
 			setSuccessMessage("Password changed successfully!");
 			setPasswordData({
@@ -208,10 +215,11 @@ const ProfileSetting = () => {
 							name="email"
 							id="email"
 							value={formData.email}
-							onChange={handleInputChange}
-							className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
-							placeholder="Enter your email"
+							readOnly
+							aria-describedby="email-hint"
+							className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-600 focus:outline-none focus:ring-2 focus:ring-Primary-500"
 						/>
+						<p id="email-hint" className="mt-1 text-sm text-gray-600">You sign in with this address, so it can&apos;t be changed here.</p>
 					</div>
 
 					{/* Phone Number */}
@@ -273,7 +281,7 @@ const ProfileSetting = () => {
 								className="w-4 h-4 text-blue-600 border border-gray-300 rounded focus:ring-2 focus:ring-Primary-500"
 							/>
 						<span className="ml-2 text-sm font-medium" style={{ color: "#171717" }}>
-								Enable Notifications
+								Email me finished chats
 							</span>
 						</label>
 					</div>

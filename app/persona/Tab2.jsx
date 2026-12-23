@@ -1,28 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import AIChatBubble from "./AIChatBubble";
+import { ChatBubble } from "@/app/chat/common/ChatParts";
 import { useAuth } from "../contexts/AuthProvider";
 import { isDemoMode } from "../utils/demoMode";
 import { sampleReply } from "../utils/sampleData";
 
-const getReply = async (uid, messages) => {
+const getReply = async (user, messages) => {
   if (isDemoMode) {
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    return sampleReply(messages.filter((message) => message.isMe).length - 1);
+    return sampleReply(messages, user.personaSetting);
   }
 
-  const response = await fetch(`/api/users/persona/test?id=${uid}`, {
+  const response = await fetch(`/api/users/persona/test?id=${user.uid}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      chatHistory: messages.map(({ isMe, content }) => ({
-        role: isMe ? "user" : "assistant",
-        content,
-      })),
+      chatHistory: messages
+        .filter(({ type }) => type === "text")
+        .map(({ isMe, content }) => ({ role: isMe ? "user" : "assistant", content })),
     }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
-  return data.message.content;
+  return { content: data.message.content, images: data.images };
 };
 
 const Tab2 = () => {
@@ -38,23 +37,27 @@ const Tab2 = () => {
     inputRef.current?.focus({ preventScroll: true });
   }, [messages, loading]);
 
-  const addMessage = (content, isMe) => ({ content, isMe, time: Date.now() });
+  const newMessage = (content, isMe, type = "text") => ({ content, isMe, type, isAI: !isMe, time: Date.now() });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!input.trim() || loading) return;
 
-    const next = [...messages, addMessage(input, true)];
+    const next = [...messages, newMessage(input, true)];
     setMessages(next);
     setInput("");
     setLoading(true);
 
     try {
-      const reply = await getReply(user.uid, next);
-      setMessages([...next, addMessage(reply, false)]);
+      const { content, images } = await getReply(user, next);
+      setMessages([
+        ...next,
+        ...(content ? [newMessage(content, false)] : []),
+        ...images.map((image) => newMessage(image, false, "media")),
+      ]);
     } catch (error) {
       console.error("Persona test failed:", error);
-      setMessages([...next, addMessage("Sorry, I couldn't reply. Please try again.", false)]);
+      setMessages([...next, newMessage("Sorry, I couldn't reply. Please try again.", false)]);
     } finally {
       setLoading(false);
     }
@@ -62,14 +65,14 @@ const Tab2 = () => {
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-6" onLoadCapture={(e) => { e.currentTarget.scrollTop = e.currentTarget.scrollHeight; }}>
         {messages.length === 0 && (
           <p className="text-center text-gray-600 mt-8">
             Write to your assistant the way a customer would.
           </p>
         )}
         {messages.map((message, index) => (
-          <AIChatBubble key={index} {...message} className="mb-4" />
+          <ChatBubble key={index} {...message} />
         ))}
         {loading && <p className="italic text-gray-600">Typing...</p>}
         <div ref={messagesEndRef} />

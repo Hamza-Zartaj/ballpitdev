@@ -8,7 +8,7 @@ import { Spinner } from "@/app/components/Spinner";
 
 const ChatHome = () => {
 	const { user } = useAuth();
-	const { chats, loading } = useChatList(user?.uid, user);
+	const { chats, loading } = useChatList(user?.uid);
 
 	if (loading) {
 		return <Spinner />;

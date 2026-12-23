@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400" font-family="Arial, sans-serif">
+  <rect width="400" height="400" fill="#fff"/>
+  <text x="20" y="32" font-size="19" font-weight="700" fill="#1f4d36">Leafhouse</text>
+  <text x="380" y="31" font-size="13" fill="#1f4d36" text-anchor="end">Shop   Care   Cart (2)</text>
+  <rect y="48" width="400" height="116" fill="#1f4d36"/>
+  <text x="20" y="100" font-size="27" font-weight="700" fill="#fff">Plants that stay alive</text>
+  <text x="20" y="130" font-size="15" fill="#fff">Delivered in two days, with a care guide.</text>
+  <g>
+    <rect x="20" y="184" width="172" height="150" rx="8" fill="#dfe9d8"/><rect x="208" y="184" width="172" height="150" rx="8" fill="#f1ddc9"/>
+    <path d="M106 290c-34-14-42-46-34-72 24 8 36 34 34 72zm0 0c34-14 42-46 34-72-24 8-36 34-34 72z" fill="#3b7d55"/>
+    <path d="M84 286h44l-6 36H90z" fill="#c8693f"/>
+    <rect x="280" y="212" width="28" height="80" rx="14" fill="#3b7d55"/><path d="M280 262h-14v-22M308 252h14v-22" fill="none" stroke="#3b7d55" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M270 286h48l-6 36h-36z" fill="#fff"/>
+  </g>
+  <g font-size="14" fill="#1f4d36"><text x="20" y="358">Rubber plant</text><text x="20" y="380" font-weight="700">$34</text><text x="208" y="358">Desert cactus</text><text x="208" y="380" font-weight="700">$18</text></g>
+</svg>

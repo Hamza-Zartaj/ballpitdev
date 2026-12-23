@@ -12,14 +12,16 @@
  *   - customer.subscription.created
  *   - customer.subscription.updated
  *   - customer.subscription.deleted
- *   - invoice.payment_succeeded
- *   - invoice.payment_failed
+ *
+ * A renewal or a failed payment changes the subscription, so it arrives as
+ * customer.subscription.updated and needs no invoice events.
  * ============================================================================
  */
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
 import { handleOnce } from "@/app/lib/stripeEvents";
+import { isOutdated, subscriptionFields } from "@/app/lib/subscription";
 import { adminDb } from "@/app/config/firebase-admin";
 
 // ── Disable Next.js body parsing so we can verify the raw Stripe signature ──
@@ -59,13 +61,8 @@ async function dispatch(event) {
       return handleCheckoutCompleted(event.data.object);
     case "customer.subscription.created":
     case "customer.subscription.updated":
-      return handleSubscriptionChange(event.data.object);
     case "customer.subscription.deleted":
-      return handleSubscriptionDeleted(event.data.object);
-    case "invoice.payment_succeeded":
-      return handleInvoicePaymentSucceeded(event.data.object);
-    case "invoice.payment_failed":
-      return handleInvoicePaymentFailed(event.data.object);
+      return handleSubscriptionChange(event.data.object);
   }
 }
 
@@ -129,20 +126,19 @@ async function findUserDoc(stripeCustomerId, metadata = {}) {
 }
 
 /**
- * Map Stripe subscription status → our simplified enum.
+ * Copies a subscription to the user. It is read from Stripe again because events can arrive out of
+ * order; if that fails, the error makes Stripe send the event again later.
  */
-function mapStatus(stripeStatus) {
-  const MAP = {
-    trialing: "trialing",
-    active: "active",
-    past_due: "past_due",
-    canceled: "canceled",
-    unpaid: "past_due",
-    incomplete: "past_due",
-    incomplete_expired: "canceled",
-    paused: "canceled",
-  };
-  return MAP[stripeStatus] || "none";
+async function saveSubscription(userDoc, subscriptionId) {
+  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  const fields = subscriptionFields(subscription);
+  if (isOutdated(userDoc.data(), fields)) return;
+
+  await userDoc.ref.update({
+    ...fields,
+    stripeCustomerId: subscription.customer,
+    updatedAt: new Date(),
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -159,7 +155,6 @@ async function handleCheckoutCompleted(session) {
 
   const uid = session.client_reference_id; // Firebase UID we set
   const customerId = session.customer;
-  const subscriptionId = session.subscription;
 
   if (!uid && !customerId) {
     console.warn("[Stripe Webhook] checkout.session.completed: no uid or customer");
@@ -195,33 +190,7 @@ async function handleCheckoutCompleted(session) {
     return;
   }
 
-  // Link the Stripe customer + subscription to the Firestore user
-  const updateData = {
-    stripeCustomerId: customerId,
-    updatedAt: new Date(),
-  };
-
-  // If there's a subscription, fetch its current status
-  if (subscriptionId) {
-    try {
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-      const status = mapStatus(subscription.status);
-      Object.assign(updateData, {
-        subscriptionStatus: status,
-        subscriptionId: subscription.id,
-        priceId: subscription.items?.data?.[0]?.price?.id || null,
-        subscriptionEndDate: subscription.current_period_end
-          ? new Date(subscription.current_period_end * 1000)
-          : null,
-        hasSubscription: status === "active" || status === "trialing",
-      });
-    } catch (e) {
-      console.warn("[Stripe Webhook] Could not fetch subscription:", e.message);
-    }
-  }
-
-  await userDoc.ref.update(updateData);
-  
+  if (session.subscription) await saveSubscription(userDoc, session.subscription);
 }
 
 async function handleSubscriptionChange(subscription) {
@@ -235,85 +204,5 @@ async function handleSubscriptionChange(subscription) {
     return;
   }
 
-  const status = mapStatus(subscription.status);
-  const isActiveOrTrialing = status === "active" || status === "trialing";
-
-  await userDoc.ref.update({
-    subscriptionStatus: status,
-    stripeCustomerId: customerId,
-    subscriptionId: subscription.id,
-    priceId: subscription.items?.data?.[0]?.price?.id || null,
-    subscriptionEndDate: subscription.current_period_end
-      ? new Date(subscription.current_period_end * 1000)
-      : null,
-    hasSubscription: isActiveOrTrialing,
-    updatedAt: new Date(),
-  });
-
-  
-}
-
-async function handleSubscriptionDeleted(subscription) {
-  const customerId = subscription.customer;
-  const userDoc = await findUserDoc(customerId, subscription.metadata);
-
-  if (!userDoc) {
-    console.warn(
-      `[Stripe Webhook] No Firestore user for deleted sub customer ${customerId}`
-    );
-    return;
-  }
-
-  await userDoc.ref.update({
-    subscriptionStatus: "canceled",
-    subscriptionId: null,
-    priceId: null,
-    subscriptionEndDate: subscription.ended_at
-      ? new Date(subscription.ended_at * 1000)
-      : new Date(),
-    hasSubscription: false,
-    updatedAt: new Date(),
-  });
-
-  
-}
-
-async function handleInvoicePaymentSucceeded(invoice) {
-  // Only care about subscription invoices
-  if (!invoice.subscription) return;
-
-  const customerId = invoice.customer;
-  const userDoc = await findUserDoc(customerId);
-  if (!userDoc) return;
-
-  // Refresh subscription from Stripe to get current period
-  const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
-  const status = mapStatus(subscription.status);
-
-  await userDoc.ref.update({
-    subscriptionStatus: status,
-    subscriptionEndDate: subscription.current_period_end
-      ? new Date(subscription.current_period_end * 1000)
-      : null,
-    hasSubscription: status === "active" || status === "trialing",
-    updatedAt: new Date(),
-  });
-
-  
-}
-
-async function handleInvoicePaymentFailed(invoice) {
-  if (!invoice.subscription) return;
-
-  const customerId = invoice.customer;
-  const userDoc = await findUserDoc(customerId);
-  if (!userDoc) return;
-
-  await userDoc.ref.update({
-    subscriptionStatus: "past_due",
-    hasSubscription: false,
-    updatedAt: new Date(),
-  });
-
-  
+  await saveSubscription(userDoc, subscription.id);
 }

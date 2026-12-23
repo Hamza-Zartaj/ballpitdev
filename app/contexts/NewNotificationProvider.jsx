@@ -80,7 +80,7 @@ export const NewNotificationProvider = ({ children }) => {
   const [notifications, setNotifications] = useState([]);
 
   const showNotification = (message, type = "info", duration = 3000) => {
-    const id = Date.now();
+    const id = Date.now() + Math.random();
     setNotifications((prev) => [...prev, { id, message, type, duration }]);
     return id;
   };
@@ -97,9 +97,9 @@ export const NewNotificationProvider = ({ children }) => {
       {/* align center */}
       <div className="fixed top-10 right-1/2 translate-x-1/2 flex flex-col gap-2 z-50">
         {/* <div className="fixed top-4 right-4 flex flex-col gap-2 z-50"> */}
-        {notifications.map((notification,index) => (
+        {notifications.map((notification) => (
           <Notification
-            key={index}
+            key={notification.id}
             {...notification}
             onClose={() => removeNotification(notification.id)}
           />

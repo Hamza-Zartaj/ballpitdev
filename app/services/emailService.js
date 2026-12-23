@@ -197,7 +197,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
     const result = await getResendClient().emails.send({
       from: FROM_EMAIL,
       to: email,
-      subject: `Chat Transcript - ${visitorName || 'Demo Chat'} (ID: ${chatId?.slice(-8) || 'N/A'})`,
+      subject: `Chat Transcript - ${visitorName || 'Guest chat'} (ID: ${chatId?.slice(-8) || 'N/A'})`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -278,54 +278,6 @@ export async function sendTranscriptEmail(email, transcriptData) {
     return { success: true, messageId: result.data?.id };
   } catch (error) {
     console.error('Error sending transcript email:', error);
-    return { success: false, error: error.message };
-  }
-}
-
-/**
- * Test function to verify Resend is working
- * Use this during setup to validate configuration
- */
-export async function testResendConnection(testEmail) {
-  try {
-    const result = await getResendClient().emails.send({
-      from: FROM_EMAIL,
-      to: testEmail,
-      subject: 'Test Email - BallPitt Email Service',
-      html: `
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <meta charset="utf-8">
-            <style>
-              body { font-family: Arial, sans-serif; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-            </style>
-          </head>
-          <body>
-            <div class="container">
-              <h2>✅ Email Service Test</h2>
-              <p>This is a test email from the BallPitt email service.</p>
-              <p><strong>If you received this email, Resend is properly configured!</strong></p>
-              <p>Configuration Details:</p>
-              <ul>
-                <li>From Email: ${FROM_EMAIL}</li>
-                <li>Timestamp: ${new Date().toISOString()}</li>
-                <li>API Status: Connected ✅</li>
-              </ul>
-            </div>
-          </body>
-        </html>
-      `,
-    });
-
-    if (result.error) {
-      return { success: false, error: result.error.message };
-    }
-
-    return { success: true, messageId: result.data?.id };
-  } catch (error) {
-    console.error('Error testing Resend connection:', error);
     return { success: false, error: error.message };
   }
 }

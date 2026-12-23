@@ -36,7 +36,8 @@ export async function POST(req) {
     }
 
     const codeVerification = await verifyCode(
-      `reset_${normalizedEmail}`,
+      "reset",
+      normalizedEmail,
       String(verificationCode),
     );
 

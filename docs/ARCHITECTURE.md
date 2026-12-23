@@ -51,7 +51,7 @@ Important frontend surfaces include:
 
 ## Backend / API Architecture
 
-Backend behavior is implemented with Next.js route handlers under `app/api/`. Server routes handle authentication, user data, chat metadata, demo/guest chats, persona AI calls, transcripts, spreadsheet export, Stripe billing, email flows, and avatar updates.
+Backend behavior is implemented with Next.js route handlers under `app/api/`. Server routes handle authentication, user data, guest chats, persona AI calls, transcripts, spreadsheet export, Stripe billing, email flows, and avatar updates.
 
 Shared backend helpers include:
 
@@ -79,21 +79,21 @@ Middleware protects dashboard, profile, checkout, chat, persona, and selected AP
 
 ## Chat Architecture
 
-Ballpitt has authenticated chat and guest/instant chat flows.
-
-Authenticated chats use Firestore for chat metadata such as participants, unread count, last message, last message author, and last message time. Realtime Database stores message streams under regular chat message paths.
+Every chat is a guest chat: a visitor opens the host's link, and the host can read along and answer from the inbox.
 
 Guest chats are represented by generated guest chat records in the `demochats` collection. The public guest flow resolves host context on the server, checks the host's subscription state, stores guest chat metadata in Firestore, and uses separate Realtime Database message paths for guest messages.
 
-Transcript persistence uses server-side chat lookup and message retrieval. Regular transcripts require an authenticated user who belongs to the chat. Instant transcripts require a valid guest chat identifier and existing guest chat record.
+The visitor's browser asks for each AI reply. Several quick messages get one reply, and the assistant stays quiet when the host answers first. The chat closes after 75 quiet seconds.
+
+Transcripts are built on the server from the stored messages, and only when the visitor wrote something.
 
 ## AI Architecture
 
-Every AI reply (guest chat, host inbox and persona test) goes through `POST /api/users/persona/test`. Guests are identified by their open guest chat; hosts must be signed in.
+Every AI reply (guest chat and persona test) goes through `POST /api/users/persona/test`. Guests are identified by their open guest chat; hosts must be signed in.
 
 AI responses are generated server-side through Google's GenAI SDK using Gemini model calls.
 
-The persona system uses per-user persona settings such as persona name, personality, business prompt, and optional product images. AI route handlers normalize and bound conversation history before invoking Gemini, build prompts from the host's persona/business context, and interpret optional image-sharing tags when configured images are available.
+The persona system uses per-user persona settings such as persona name, personality, business prompt, and up to 8 product photos or videos, each with a name (`app/lib/personaPhotos.js`). The prompt lists those names only while the host's sharing switch is on. AI route handlers normalize and bound conversation history before invoking Gemini, build prompts from the host's persona/business context, and turn image-sharing tags in the reply into photos.
 
 AI access is subscription-aware: hosted and guest persona flows check active or trialing subscription state before paid AI behavior is enabled.
 
@@ -110,13 +110,13 @@ Implemented payment flows include:
 - Billing Portal session creation for linked Stripe customers.
 - Webhook signature verification using the raw Stripe request body.
 - One-time handling of each Stripe event (`app/lib/stripeEvents.js`), so a repeated delivery changes nothing.
-- Firestore subscription synchronization for checkout completion, subscription create/update/delete, and invoice payment events.
+- Firestore subscription synchronization for checkout completion and subscription create/update/delete. The subscription is read from Stripe again each time, because events can arrive out of order (`app/lib/subscription.js`).
 
 Application feature checks rely on subscription fields synchronized into Firestore, including subscription status, Stripe customer ID, subscription ID, price ID, renewal/end dates, and active subscription flags.
 
 ## Transcript / Email Architecture
 
-Transcript save routes fetch canonical messages server-side before persisting transcript records. The transcript controller normalizes message content, stores transcript records in Firestore, and triggers a Google Sheets sync in the background.
+Transcript save routes fetch canonical messages server-side before persisting transcript records. The transcript controller stores one transcript per chat in Firestore and copies it to Google Sheets after the response is sent.
 
 Resend is used for verification emails, password reset emails, and transcript delivery. Transcript email delivery for guest chats uses Firestore transaction state to avoid duplicate sends and queue overlapping retry attempts. Email HTML output escapes transcript content before rendering.
 
@@ -128,8 +128,8 @@ Google Sheets export is implemented through the `googleapis` package with a serv
 
 | Service | Role |
 | --- | --- |
-| Firestore | Users, chat metadata, guest chat metadata, transcripts, subscription state, deleted-account records, and verification-code records. |
-| Realtime Database | Regular and guest chat message streams, plus realtime chat state such as typing and online behavior where used by client contexts. |
+| Firestore | Users, guest chat metadata, transcripts, subscription state, deleted-account records, and verification-code records. |
+| Realtime Database | Guest chat messages and typing state. |
 | Firebase Storage | Profile, avatar, persona, and chat media upload surfaces where initialized by the app. |
 
 No `firestore.rules` file is currently version-controlled in this repository. Server-side Firebase Admin authorization is enforced separately by application code.
@@ -158,10 +158,9 @@ app/
   landing/          Public landing page and sections
   components/       Shared and app-specific UI components
   contexts/         Auth, chat, guest chat, sample chat, and toast providers
-  controllers/      Data-operation controllers for users, chats, and transcripts
-  models/           Zod schemas and database helper layer
+  controllers/      Data operations for users and transcripts
   services/         Email, verification, and Google Sheets services
-  utils/            Auth, AI, validation, Firebase, transcript, and enrichment utilities
+  utils/            Auth, validation, Firebase and transcript utilities
 public/             Static assets, SVGs, images, and fonts
 ```
 
@@ -172,7 +171,7 @@ public/             Static assets, SVGs, images, and fonts
 | Firebase Authentication | User identity and browser authentication. |
 | Firebase Admin SDK | Server-side auth verification and privileged Firestore access. |
 | Firestore | Application metadata, users, transcripts, subscriptions, and guest chat records. |
-| Firebase Realtime Database | Realtime regular and guest message streams. |
+| Firebase Realtime Database | Realtime guest chat messages. |
 | Firebase Storage | Uploaded profile, persona, and chat media. |
 | Gemini / Google GenAI | Server-side AI sales assistant responses. |
 | Stripe | Subscription checkout, billing portal, and webhook lifecycle sync. |

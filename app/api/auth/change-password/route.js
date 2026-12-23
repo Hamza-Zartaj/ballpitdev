@@ -1,5 +1,6 @@
 // app/api/auth/change-password/route.js
 import { adminAuth } from "@/app/config/firebase-admin";
+import { readJsonBody } from "@/app/utils/apiValidation";
 import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
 export const POST = async (req) => {
@@ -7,9 +8,9 @@ export const POST = async (req) => {
     const { user, response } = await requireAuthenticatedUser(req);
     if (response) return response;
 
-    const { newPassword } = await req.json();
+    const { newPassword } = await readJsonBody(req, { maxBytes: 4096 });
 
-    if (!newPassword) {
+    if (typeof newPassword !== "string" || !newPassword) {
       return Response.json({ error: "New password is required" }, { status: 400 });
     }
 

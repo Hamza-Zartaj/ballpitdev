@@ -12,7 +12,6 @@ export const SAMPLE_USER = {
   businessUrl: "https://example.com",
   qualificationCriteria: "Type of project, budget and start date",
   phoneNumber: null,
-  smsPhone: null,
   notificationstate: true,
   providerData: [],
   personaSetting: {
@@ -20,29 +19,31 @@ export const SAMPLE_USER = {
     personality: "friendly",
     extraPrompt: "We design and build websites for small businesses.",
     shareImage: true,
-    images: [],
+    images: [
+      { url: "/assets/svgs/sample-bakery.svg", name: "Bakery website", type: "image" },
+      { url: "/assets/svgs/sample-shop.svg", name: "Plant shop", type: "image" },
+    ],
   },
 };
 
 const chat = (id, name, details, messages) => ({
   id,
   name,
-  status: "offline",
   unreadCount: 0,
   isAI: false,
-  avatar: null,
   ...details,
   messages: messages.map(([isMe, content, minutes], i) => ({
     id: `${id}-${i}`,
     isMe,
     content,
+    isAI: isMe && Boolean(details.isAI),
     type: "text",
     time: minutesAgo(minutes),
   })),
 });
 
 export const SAMPLE_CHATS = [
-  chat("sample-1", "Sarah Mitchell", { status: "online", unreadCount: 1 }, [
+  chat("sample-1", "Sarah Mitchell", { unreadCount: 1 }, [
     [false, "Hi! I need a new website for my bakery. Is that something you do?", 14],
     [true, "Yes, we build a lot of sites for small shops. Do you take orders online today?", 13],
     [false, "Not yet, only by phone. I'd like people to order cakes on the site.", 9],
@@ -72,6 +73,20 @@ const REPLIES = [
   "Perfect, I'll pass all of this on to Alex. Is there anything else you'd like to know?",
 ];
 
-export const sampleReply = (index) =>
-  REPLIES[index] ??
+const SCRIPT_NOTE =
   "This is a demo, so my replies are scripted. In the live app, Google Gemini writes them from the host's business details.";
+
+/** Same shape as the live reply: some text, plus any photos. */
+export const sampleReply = (messages, persona = SAMPLE_USER.personaSetting) => {
+  const asked = messages.filter((message) => message.isMe);
+  const text = String(asked.at(-1)?.content).toLowerCase();
+  const photos = persona.shareImage ? persona.images : [];
+
+  if (/photo|picture|image|video|example|show|\bsee\b/.test(text)) {
+    if (!photos.length) return { content: "I don't have any photos to send right now, sorry!", images: [] };
+    const match = photos.find(({ name }) => name.toLowerCase().split(/\s+/).some((word) => text.includes(word)));
+    const photo = match ?? photos[0];
+    return { content: `Sure! Here it is: ${photo.name}.`, images: [photo] };
+  }
+  return { content: REPLIES[asked.length - 1] ?? SCRIPT_NOTE, images: [] };
+};

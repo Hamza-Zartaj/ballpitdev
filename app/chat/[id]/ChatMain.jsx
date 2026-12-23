@@ -1,36 +1,13 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useParams, useRouter } from "next/navigation";
 import ChatHeader from "../common/ChatHeader";
 import { ChatBubble, ChatClosed, ChatInput, Typing } from "../common/ChatParts";
-import { useChat } from "@/app/contexts/ChatProvider";
 import { useDemoChat } from "@/app/contexts/DemoChatProvider";
-import { useAuth } from "@/app/contexts/AuthProvider";
-import { isDemoMode } from "@/app/utils/demoMode";
 import { Spinner } from "@/app/components/Spinner";
 
 const ChatMain = () => {
-  const { id } = useParams();
-
-  // Only one of the two providers is mounted (see page.jsx).
-  const guestChat = useDemoChat();
-  const hostChat = useChat();
-  const chatContext = guestChat ?? hostChat;
-  const isDemo = Boolean(guestChat);
-
-  const {
-    sendMessage,
-    messages,
-    typingUsers,
-    setChatId,
-    recipientName,
-    loading,
-    setTyping,
-    chatEnded,
-  } = chatContext;
-  const { user, loading: authLoading } = useAuth();
-  const router = useRouter();
+  const { sendMessage, messages, typingUsers, recipientName, loading, setTyping, chatEnded } = useDemoChat();
 
   const chatContainerRef = useRef(null);
   const headerRef = useRef(null);
@@ -59,12 +36,6 @@ const ChatMain = () => {
   }, []);
 
 
-
-  useEffect(() => {
-    if (!isDemo) {
-      setChatId(id);
-    }
-  }, [id, setChatId, isDemo]);
   // Improved scroll behavior for chat
   useEffect(() => {
     const scrollToBottom = () => {
@@ -214,15 +185,6 @@ const ChatMain = () => {
     };
   }, [isMobile]);
 
-  if (!isDemo && authLoading) {
-    return <Spinner />;
-  }
-
-  if (!isDemo && !user) {
-    router.push("/auth/signin");
-    return null;
-  }
-
   if (loading) {
     
     return <Spinner />;
@@ -307,7 +269,7 @@ const ChatMain = () => {
         }}
       >
         <ChatHeader
-          name={isDemo && !isDemoMode ? id : recipientName || "Anonymous"}
+          name={recipientName}
           status="online"
           avatar="/assets/svgs/backbutton.svg"
         />
@@ -316,6 +278,7 @@ const ChatMain = () => {
       {/* Chat area */}
       <div
         ref={chatContainerRef}
+        onLoadCapture={(e) => { e.currentTarget.scrollTop = e.currentTarget.scrollHeight; }}
         onTouchStart={(e) => {
           if (isMobile)
             chatContainerRef.current.touchStartY = e.touches[0].clientY;
@@ -379,16 +342,10 @@ const ChatMain = () => {
                 type={item.type}
                 content={item.content}
                 time={item.time}
+                isAI={item.isAI}
               />
             ))}
-            {typingUsers.length === 2 ? (
-              <Typing name={recipientName} />
-            ) : typingUsers.length === 1 &&
-              typingUsers[0] !== user?.uid ? (
-              <Typing name={recipientName} />
-            ) : (
-              <></>
-            )}
+            {typingUsers.length > 0 && <Typing name={recipientName} />}
           </>
         ) : (
           <p className="h-full flex items-center justify-center text-center text-gray-600">
@@ -419,7 +376,7 @@ const ChatMain = () => {
         }
       >
         <hr />
-        {isDemo && chatEnded ? (
+        {chatEnded ? (
           <ChatClosed />
         ) : (
           <ChatInput sendMessage={sendMessage} setTyping={setTyping} mediaFolder="medias" />

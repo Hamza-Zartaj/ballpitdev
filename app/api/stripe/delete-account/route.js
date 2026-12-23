@@ -18,48 +18,39 @@ export async function POST(req) {
       .limit(1)
       .get();
 
-    let userData = null;
     if (!snap.empty) {
-      userData = snap.docs[0].data();
+      const userData = snap.docs[0].data();
 
-      try {
-        await adminDb.collection("deletedAccounts").add({
-          originalUid: user.uid,
-          uid: user.uid,
-          email: userData.email || null,
-          name: userData.name || null,
-          stripeCustomerId: userData.stripeCustomerId || null,
-          subscriptionId: userData.subscriptionId || null,
-          subscriptionStatus: userData.subscriptionStatus || null,
-          priceId: userData.priceId || null,
-          hadTrial: ["trialing", "active", "canceled", "past_due"].includes(
-            userData.subscriptionStatus,
-          ),
-          deletedAt: new Date(),
-          reason: "user_requested",
+      // First, and without a catch: nobody may lose their account and still be charged.
+      if (userData.stripeCustomerId) {
+        const subscriptions = await stripe.subscriptions.list({
+          customer: userData.stripeCustomerId,
+          limit: 100,
         });
-      } catch (archiveErr) {
-        console.warn("[Delete Account] Failed to archive user:", archiveErr.message);
-      }
-
-      if (userData.subscriptionId) {
-        try {
-          await stripe.subscriptions.cancel(userData.subscriptionId);
-        } catch (stripeErr) {
-          if (stripeErr.code !== "resource_missing") {
-            console.warn("[Delete Account] Stripe cancel warning:", stripeErr.message);
-          }
+        for (const { id, status } of subscriptions.data) {
+          if (status !== "incomplete_expired") await stripe.subscriptions.cancel(id);
         }
       }
+
+      await adminDb.collection("deletedAccounts").doc(user.uid).set({
+        originalUid: user.uid,
+        email: userData.email || null,
+        stripeCustomerId: userData.stripeCustomerId || null,
+        hadTrial: ["trialing", "active", "canceled", "past_due"].includes(
+          userData.subscriptionStatus,
+        ),
+        deletedAt: new Date(),
+        reason: "user_requested",
+      });
     }
 
     const { default: userController } = await import("@/app/controllers/userController");
-    const result = await userController.deleteUser(user.uid);
-    return NextResponse.json(result);
+    await userController.deleteUser(user.uid);
+    return NextResponse.json({ message: "Account deleted" });
   } catch (err) {
     console.error("[Delete Account] Error:", err.message);
     return NextResponse.json(
-      { error: err.message || "Failed to delete account" },
+      { error: "Your account could not be deleted. Please try again." },
       { status: 500 },
     );
   }

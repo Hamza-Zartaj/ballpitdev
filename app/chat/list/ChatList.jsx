@@ -1,7 +1,6 @@
 "use client";
 import moment from "moment";
 import Link from "next/link";
-import Avatar from "@/app/components/Avatar";
 import Header from "@/app/components/Header";
 import MenuBar from "@/app/components/MenuBar";
 
@@ -15,14 +14,9 @@ const formatTime = (timestamp) =>
       })
     : "";
 
-const ChatListItem = ({ id, name, avatar, status, lastMessage, unreadCount, timestamp, isAI }) => (
+const ChatListItem = ({ id, name, lastMessage, unreadCount, timestamp, isAI }) => (
   <Link href={`/chat/${id}`} className="flex items-center gap-4 p-3 rounded-xl hover:bg-gray-50">
-    <div className="relative flex-shrink-0 w-12 h-12">
-      <Avatar src={avatar} className="w-12 h-12 rounded-full object-cover" />
-      {status === "online" && (
-        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-600 border-2 border-white" role="img" aria-label="Online" />
-      )}
-    </div>
+    <img src="/assets/images/temp.jfif" alt="" className="flex-shrink-0 w-12 h-12 rounded-full object-cover" />
     <div className="flex-1 min-w-0">
       <div className="flex justify-between items-baseline gap-3">
         <h2 className="text-base font-medium truncate">{name}</h2>

@@ -1,14 +1,7 @@
 import { adminDb } from "@/app/config/firebase-admin";
+import { cleanPhotos } from "@/app/lib/personaPhotos";
 import { readJsonBody, toSafeText } from "@/app/utils/apiValidation";
 import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
-
-const DEFAULT_DEMO_PERSONA = {
-  personality: "friendly",
-  extraPrompt: "",
-  name: "",
-  shareImage: false,
-  images: [],
-};
 
 const findUserByUid = async (uid) => {
   const snapshot = await adminDb
@@ -21,17 +14,6 @@ const findUserByUid = async (uid) => {
   return { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
 };
 
-const readDemoPersona = async (id) => {
-  const stripped = id.replace(/^demo-/, "");
-  const demochat = await adminDb.collection("demochats").doc(stripped).get();
-  if (demochat.exists) return demochat.data().personaSetting || DEFAULT_DEMO_PERSONA;
-
-  const legacy = await adminDb.collection("demoUsers").doc(stripped).get();
-  if (legacy.exists) return legacy.data().personaSetting || DEFAULT_DEMO_PERSONA;
-
-  return null;
-};
-
 const cleanPersonaSetting = (data = {}) => ({
   name: toSafeText(data.name || "", 120),
   personality: ["friendly", "professional", "casual", "energetic"].includes(data.personality)
@@ -39,32 +21,28 @@ const cleanPersonaSetting = (data = {}) => ({
     : "friendly",
   extraPrompt: toSafeText(data.extraPrompt || "", 6000),
   shareImage: data.shareImage === true,
-  images: Array.isArray(data.images)
-    ? data.images.slice(0, 8).map((image) => toSafeText(image, 2000)).filter(Boolean)
-    : [],
+  images: cleanPhotos(data.images),
 });
+
+/** The business instructions are private, so only the owner can read or change a persona. */
+const findOwner = async (req) => {
+  const { user, response } = await requireAuthenticatedUser(req);
+  if (response) return { response };
+  if (new URL(req.url).searchParams.get("id") !== user.uid) {
+    return { response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+  }
+
+  const owner = await findUserByUid(user.uid);
+  if (!owner) return { response: Response.json({ error: "User not found" }, { status: 404 }) };
+  return { owner };
+};
 
 export const GET = async (req) => {
   try {
-    const urlObj = new URL(req.url);
-    const id = urlObj.searchParams.get("id");
+    const { owner, response } = await findOwner(req);
+    if (response) return response;
 
-    if (!id) {
-      return Response.json({ error: "ID is required" }, { status: 400 });
-    }
-
-    if (id.startsWith("demo-guest-")) {
-      const persona = await readDemoPersona(id);
-      return Response.json(persona || DEFAULT_DEMO_PERSONA, { status: persona ? 200 : 404 });
-    }
-
-    const mainUser = await findUserByUid(id);
-    if (mainUser) {
-      return Response.json(mainUser.personaSetting || {}, { status: 200 });
-    }
-
-    const persona = await readDemoPersona(id);
-    return Response.json(persona || {}, { status: persona ? 200 : 404 });
+    return Response.json(cleanPersonaSetting(owner.personaSetting), { status: 200 });
   } catch (error) {
     console.error("persona GET failed:", error.message);
     return Response.json({ error: "Failed to load persona settings" }, { status: 500 });
@@ -73,30 +51,14 @@ export const GET = async (req) => {
 
 export const POST = async (req) => {
   try {
-    const url = new URL(req.url);
-    const id = url.searchParams.get("id");
-
-    if (!id) {
-      return Response.json({ error: "Query param `id` is required" }, { status: 400 });
-    }
-
-    const { user, response } = await requireAuthenticatedUser(req);
+    const { owner, response } = await findOwner(req);
     if (response) return response;
 
-    if (id !== user.uid) {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     const personaSetting = cleanPersonaSetting(
-      await readJsonBody(req, { maxBytes: 24 * 1024 }),
+      await readJsonBody(req, { maxBytes: 48 * 1024 }),
     );
-    const userRecord = await findUserByUid(user.uid);
 
-    if (!userRecord) {
-      return Response.json({ error: "User not found" }, { status: 404 });
-    }
-
-    await adminDb.collection("users").doc(userRecord.id).update({
+    await adminDb.collection("users").doc(owner.id).update({
       personaSetting,
       updatedAt: new Date(),
     });

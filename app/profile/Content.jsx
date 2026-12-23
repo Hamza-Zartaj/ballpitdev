@@ -69,7 +69,7 @@ export function Content({ userData }) {
 
 		try {
 			setUploading(true);
-				const [{ getDownloadURL, ref, uploadBytes }, { storage, firestore }, { doc, setDoc, getDoc }] = await Promise.all([
+				const [{ getDownloadURL, ref, uploadBytes }, { storage, firestore }, { doc, setDoc }] = await Promise.all([
 					import("firebase/storage"),
 					import("../config/firebase"),
 					import("firebase/firestore"),
@@ -81,19 +81,14 @@ export function Content({ userData }) {
 			const snapshot = await uploadBytes(storageRef, file);
 			const downloadURL = await getDownloadURL(snapshot.ref);
 
-			// Add cache-busting timestamp to avoid stale images
-			const cachedURL = downloadURL + "?t=" + Date.now();
-
 			// Update Firestore with new avatar
 			const photoRef = doc(firestore, "photos", userData.uid);
-			const photoSnap = await getDoc(photoRef);
-
-			const avatarData = [{ downloadURL: cachedURL, type: "image" }];
+			const avatarData = [{ downloadURL, type: "image" }];
 
 			await setDoc(photoRef, { avatar: avatarData, main: "0" }, { merge: true });
 
 			// Update UI
-			setMediaUrl(cachedURL);
+			setMediaUrl(downloadURL);
 			setMediaType("image");
 		} catch (error) {
 			console.error("Error uploading avatar:", error);

@@ -1,218 +1,62 @@
-import { firestore } from "../config/firebase";
-import {
-  collection,
-  doc,
-  getDocs,
-  query,
-  where,
-  writeBatch,
-} from "firebase/firestore";
-import db from "../models/db";
-import { adminAuth, adminDb } from "../config/firebase-admin";
+import "server-only";
+
+import { adminAuth, adminDb, adminRtdb } from "../config/firebase-admin";
+
+const findByUid = async (uid) => {
+  const snapshot = await adminDb.collection("users").where("uid", "==", uid).limit(1).get();
+  return snapshot.empty ? null : snapshot.docs[0];
+};
 
 const userController = {
-  // Create a new user
-  createUser: async (userData, userId) => {
-    try {
-      return await db.users.create(userData, userId);
-    } catch (error) {
-      throw new Error(`Error creating user: ${error.message}`);
-    }
+  createUser: async (userData, uid) => {
+    const now = new Date();
+    const user = await adminDb.collection("users").add({
+      personaSetting: {},
+      subscriptionStatus: "none",
+      hasSubscription: false,
+      stripeCustomerId: null,
+      subscriptionId: null,
+      ...userData,
+      uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return user.id;
   },
 
-  // Get a user by UID
-  getUser: async (userId) => {
-    try {
-      // Check if this is a guest user (guest-XXXXX)
-      if (userId && userId.startsWith("guest-")) {
-        // Fetch guest data from demochats collection
-        const guestSnap = await getDocs(
-          query(
-            collection(firestore, "demochats"),
-            where("uid", "==", userId)
-          )
-        );
-
-        if (guestSnap.empty) {
-          throw new Error("Guest user not found");
-        }
-
-        const guestData = guestSnap.docs[0].data();
-        const response = {
-          ...guestData,
-          id: guestSnap.docs[0].id,
-          isGuest: true,
-        };
-
-        // If guest has a creatorId, fetch host information
-        if (guestData.creatorId) {
-          try {
-            const hostData = await db.users.getByUid(guestData.creatorId);
-            if (hostData) {
-              response.host = hostData;
-            }
-          } catch (error) {
-            console.warn(`Could not fetch host data for guest ${userId}:`, error.message);
-          }
-        }
-
-        return response;
-      }
-
-      // Regular user lookup
-      const userData = await db.users.getByUid(userId);
-      if (!userData) throw new Error("User not found");
-
-      return { ...userData };
-    } catch (error) {
-      throw new Error(`Error retrieving user: ${error.message}`);
-    }
+  getUser: async (uid) => {
+    const user = await findByUid(uid);
+    return user && { id: user.id, ...user.data() };
   },
 
-  // Get all users
-  getAllUsers: async () => {
-    try {
-      return await db.users.getAll();
-    } catch (error) {
-      throw new Error(`Error retrieving users: ${error.message}`);
-    }
+  updateUser: async (uid, updateData) => {
+    const user = await findByUid(uid);
+    if (!user) throw new Error("User not found");
+    await user.ref.update({ ...updateData, updatedAt: new Date() });
+    return updateData;
   },
 
-  // Update a user
-  updateUser: async (userId, updateData) => {
-    try {
-      return await db.users.update(userId, updateData);
-    } catch (error) {
-      throw new Error(`Error updating user: ${error.message}`);
-    }
-  },
+  /** Removes the user's data first and the login last, so a failed attempt can be repeated. */
+  deleteUser: async (uid) => {
+    const [users, chats, transcripts] = await Promise.all([
+      adminDb.collection("users").where("uid", "==", uid).get(),
+      adminDb.collection("demochats").where("creatorId", "==", uid).get(),
+      adminDb.collection("chatTranscripts").where("metadata.hostId", "==", uid).get(),
+    ]);
 
-  // Delete a user - comprehensive deletion with auth and all related data
-  deleteUser: async (userId) => {
-    try {
-      const user = await db.users.getByUid(userId);
-      if (!user) throw new Error("User not found");
+    await Promise.all([
+      ...chats.docs.flatMap(({ id }) => [
+        adminRtdb.ref(`demoMessages/${id}`).remove(),
+        adminRtdb.ref(`demoTyping/${id}`).remove(),
+      ]),
+      ...transcripts.docs.map((doc) => doc.ref.delete()),
+      adminDb.collection("photos").doc(uid).delete(),
+    ]);
+    await Promise.all([...chats.docs, ...users.docs].map((doc) => doc.ref.delete()));
 
-      const user_id_db = user.id;
-
-      // ─────────────────────────────────────────────────────────────────────
-      // Step 0: Cancel Stripe subscription if exists
-      // ─────────────────────────────────────────────────────────────────────
-      if (user.subscriptionId) {
-        try {
-          const { stripe } = await import("@/app/lib/stripe");
-          await stripe.subscriptions.cancel(user.subscriptionId);
-          
-        } catch (stripeErr) {
-          // Subscription may already be canceled — continue deletion
-          console.warn(`[DELETE] Stripe cancel warning: ${stripeErr.message}`);
-        }
-      }
-
-      // ─────────────────────────────────────────────────────────────────────
-      // Step 1: Delete from Firebase Authentication using Admin SDK
-      // ─────────────────────────────────────────────────────────────────────
-      try {
-        await adminAuth.deleteUser(userId);
-        
-      } catch (authError) {
-        // Only log warning if user not found in auth, else throw
-        if (authError.code !== "auth/user-not-found") {
-          throw authError;
-        }
-        console.warn(`[DELETE] User not found in Firebase Auth: ${userId}`);
-      }
-
-      // ─────────────────────────────────────────────────────────────────────
-      // Step 2: Prepare batch for Firestore deletions
-      // ─────────────────────────────────────────────────────────────────────
-      const batch = adminDb.batch();
-
-      // Delete all demochats (merged: guest profile + chat metadata) created by this user
-      // Since demoUsers and demoChats are now merged into "demochats" collection
-      const demochatSnapshot = await adminDb
-        .collection("demochats")
-        .where("creatorId", "==", userId)
-        .get();
-      
-      
-      demochatSnapshot.docs.forEach((doc) => {
-        batch.delete(doc.ref);
-      });
-
-      // Delete all chatTranscripts created by this user
-      const transcriptsSnapshot = await adminDb
-        .collection("chatTranscripts")
-        .where("userId", "==", userId)
-        .get();
-      
-      
-      transcriptsSnapshot.docs.forEach((doc) => {
-        batch.delete(doc.ref);
-      });
-
-      // Also delete by hostId for transcripts (if applicable)
-      const transcriptsByHostSnapshot = await adminDb
-        .collection("chatTranscripts")
-        .where("hostId", "==", userId)
-        .get();
-      
-      
-      transcriptsByHostSnapshot.docs.forEach((doc) => {
-        batch.delete(doc.ref);
-      });
-
-      // Also delete by metadata.hostId for transcripts
-      const transcriptsByMetadataHostSnapshot = await adminDb
-        .collection("chatTranscripts")
-        .where("metadata.hostId", "==", userId)
-        .get();
-      
-      
-      transcriptsByMetadataHostSnapshot.docs.forEach((doc) => {
-        batch.delete(doc.ref);
-      });
-
-      // Also delete by metadata.guestId for transcripts
-      const transcriptsByMetadataGuestSnapshot = await adminDb
-        .collection("chatTranscripts")
-        .where("metadata.guestId", "==", userId)
-        .get();
-      
-      
-      transcriptsByMetadataGuestSnapshot.docs.forEach((doc) => {
-        batch.delete(doc.ref);
-      });
-
-      // Delete chats where this user is involved (users array contains userId)
-      const chatsSnapshot = await adminDb
-        .collection("chats")
-        .where("users", "array-contains", userId)
-        .get();
-      
-      
-      chatsSnapshot.docs.forEach((chat) => {
-        batch.delete(chat.ref);
-      });
-
-      // ─────────────────────────────────────────────────────────────────────
-      // Step 3: Delete the main user document
-      // ─────────────────────────────────────────────────────────────────────
-      batch.delete(adminDb.collection("users").doc(user_id_db));
-
-      // ─────────────────────────────────────────────────────────────────────
-      // Step 4: Commit batch
-      // ─────────────────────────────────────────────────────────────────────
-      await batch.commit();
-      
-      return { 
-        message: "User and all related documents deleted successfully",
-        deletedUserId: userId 
-      };
-    } catch (error) {
-      console.error("Delete user error:", error);
-      throw new Error(`Error deleting user: ${error.message}`);
-    }
+    await adminAuth.deleteUser(uid).catch((error) => {
+      if (error.code !== "auth/user-not-found") throw error;
+    });
   },
 };
 

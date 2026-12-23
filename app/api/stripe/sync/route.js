@@ -4,6 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
+import { subscriptionFields } from "@/app/lib/subscription";
 import { adminDb } from "@/app/config/firebase-admin";
 import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
@@ -49,7 +50,7 @@ export async function POST(req) {
       limit: 10,
     });
 
-    const priorityOrder = ["active", "trialing", "past_due", "incomplete", "canceled"];
+    const priorityOrder = ["active", "trialing", "past_due", "unpaid", "incomplete", "paused", "canceled", "incomplete_expired"];
     const sorted = subscriptions.data.sort(
       (a, b) => priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status),
     );
@@ -69,49 +70,15 @@ export async function POST(req) {
 
       return NextResponse.json({
         synced: true,
-        stripeCustomerId,
         subscriptionStatus: "none",
         message: "Customer found but no subscriptions exist",
       });
     }
 
-    const statusMap = {
-      trialing: "trialing",
-      active: "active",
-      past_due: "past_due",
-      canceled: "canceled",
-      unpaid: "past_due",
-      incomplete: "past_due",
-      incomplete_expired: "canceled",
-      paused: "canceled",
-    };
+    const fields = subscriptionFields(subscription);
+    await userDoc.ref.update({ ...fields, stripeCustomerId, updatedAt: new Date() });
 
-    const mappedStatus = statusMap[subscription.status] || "none";
-    const isActiveOrTrialing = mappedStatus === "active" || mappedStatus === "trialing";
-    const priceId = subscription.items?.data?.[0]?.price?.id || null;
-
-    await userDoc.ref.update({
-      stripeCustomerId,
-      subscriptionStatus: mappedStatus,
-      subscriptionId: subscription.id,
-      priceId,
-      subscriptionEndDate: subscription.current_period_end
-        ? new Date(subscription.current_period_end * 1000)
-        : null,
-      hasSubscription: isActiveOrTrialing,
-      updatedAt: new Date(),
-    });
-
-    return NextResponse.json({
-      synced: true,
-      stripeCustomerId,
-      subscriptionStatus: mappedStatus,
-      subscriptionId: subscription.id,
-      priceId,
-      currentPeriodEnd: subscription.current_period_end
-        ? new Date(subscription.current_period_end * 1000).toISOString()
-        : null,
-    });
+    return NextResponse.json({ synced: true, subscriptionStatus: fields.subscriptionStatus });
   } catch (err) {
     console.error("[Stripe Sync] Error:", err.message);
     return NextResponse.json(

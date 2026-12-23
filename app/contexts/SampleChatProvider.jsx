@@ -7,10 +7,11 @@ import { SAMPLE_CHATS, SAMPLE_GREETING, SAMPLE_USER, sampleReply } from "../util
 const REPLY_DELAY_MS = 1500;
 const LEAD_REPLIES = ["Great, thank you!", "Could you send me that by email too?"];
 
-const newMessage = (content, isMe, type = "text") => ({
+const newMessage = (content, isMe, type = "text", isAI = false) => ({
   id: crypto.randomUUID(),
   content,
   isMe,
+  isAI,
   type,
   time: new Date().toISOString(),
 });
@@ -19,12 +20,16 @@ const newMessage = (content, isMe, type = "text") => ({
 export default function SampleChatProvider({ chatId, guest = false, children }) {
   const sample = SAMPLE_CHATS.find((chat) => chat.id === chatId) ?? SAMPLE_CHATS[0];
   const [messages, setMessages] = useState(() =>
-    guest ? [newMessage(SAMPLE_GREETING, false)] : sample.messages
+    guest ? [newMessage(SAMPLE_GREETING, false, "text", true)] : sample.messages
   );
   const [typingUsers, setTypingUsers] = useState([]);
   const [chatEnded, setChatEnded] = useState(false);
-  const replyCount = useRef(0);
+  const messagesRef = useRef(messages);
   const replyTimer = useRef(null);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => () => clearTimeout(replyTimer.current), []);
 
@@ -37,21 +42,27 @@ export default function SampleChatProvider({ chatId, guest = false, children }) 
 
   const sendMessage = useCallback(
     (content, type = "text") => {
-      setMessages((prev) => [...prev, newMessage(content, true, type)]);
+      const next = [...messagesRef.current, newMessage(content, true, type)];
+      setMessages(next);
 
-      const index = replyCount.current;
-      const reply = guest ? sampleReply(index) : LEAD_REPLIES[index];
+      const answered = next.filter((message) => message.isMe).length - sample.messages.filter((message) => message.isMe).length;
+      const { content: reply, images } = guest
+        ? sampleReply(next)
+        : { content: LEAD_REPLIES[answered - 1], images: [] };
       if (!reply) return;
 
       setTypingUsers(["sample"]);
       clearTimeout(replyTimer.current);
       replyTimer.current = setTimeout(() => {
-        replyCount.current += 1;
         setTypingUsers([]);
-        setMessages((prev) => [...prev, newMessage(reply, false)]);
+        setMessages((prev) => [
+          ...prev,
+          newMessage(reply, false, "text", guest),
+          ...images.map((image) => newMessage(image, false, "media", guest)),
+        ]);
       }, REPLY_DELAY_MS);
     },
-    [guest]
+    [guest, sample]
   );
 
   const setTyping = useCallback(() => {}, []);

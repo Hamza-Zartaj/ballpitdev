@@ -1,14 +1,13 @@
 import { adminAuth } from "@/app/config/firebase-admin";
+import { verifyCode } from "@/app/services/verificationService";
 import { readJsonBody, toSafeText } from "@/app/utils/apiValidation";
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req) {
-  let createdUserId = null;
-
   try {
     const body = await readJsonBody(req, { maxBytes: 16 * 1024 });
-    const { email, password, businessName, businessUrl, qualificationCriteria } = body;
+    const { email, password, verificationCode, businessName, businessUrl, qualificationCriteria } = body;
 
     if (!email || !password) {
       return Response.json(
@@ -25,12 +24,23 @@ export async function POST(req) {
       );
     }
 
+    if (String(password).length < 8) {
+      return Response.json(
+        { message: "Password must be at least 8 characters long", code: "auth/weak-password" },
+        { status: 400 },
+      );
+    }
+
+    const verification = await verifyCode("signup", normalizedEmail, String(verificationCode ?? ""));
+    if (!verification.valid) {
+      return Response.json({ message: verification.error, code: "invalid-code" }, { status: 400 });
+    }
+
     const userRecord = await adminAuth.createUser({
       email: normalizedEmail,
       password: String(password),
-      emailVerified: false,
+      emailVerified: true,
     });
-    createdUserId = userRecord.uid;
 
     try {
       const { default: userController } = await import("@/app/controllers/userController");
@@ -41,7 +51,7 @@ export async function POST(req) {
           businessUrl: toSafeText(businessUrl || "", 500),
           qualificationCriteria: toSafeText(qualificationCriteria || "", 2000),
           notificationstate: true,
-          emailVerified: false,
+          emailVerified: true,
         },
         userRecord.uid,
       );
@@ -65,11 +75,11 @@ export async function POST(req) {
     } else if (error.code === "auth/invalid-email") {
       errorMessage = "Invalid email address. Please enter a valid email.";
     } else if (error.code === "auth/invalid-password" || error.code === "auth/weak-password") {
-      errorMessage = "Password must be at least 6 characters long.";
+      errorMessage = "Password must be at least 8 characters long.";
     }
 
     return Response.json(
-      { message: errorMessage, code: errorCode, createdUserId },
+      { message: errorMessage, code: errorCode },
       { status: error.status || 400 },
     );
   }

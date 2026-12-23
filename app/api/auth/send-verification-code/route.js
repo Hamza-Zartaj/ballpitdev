@@ -1,7 +1,4 @@
-import {
-  generateVerificationCode,
-  storeVerificationCode,
-} from "@/app/services/verificationService";
+import { createVerificationCode } from "@/app/services/verificationService";
 import { sendVerificationCode as sendVerificationEmail } from "@/app/services/emailService";
 import { adminDb } from "@/app/config/firebase-admin";
 import { readJsonBody } from "@/app/utils/apiValidation";
@@ -41,8 +38,7 @@ export async function POST(req) {
       );
     }
 
-    const code = generateVerificationCode();
-    await storeVerificationCode(normalizedEmail, code);
+    const code = await createVerificationCode("signup", normalizedEmail);
 
     const emailResult = await sendVerificationEmail(normalizedEmail, code);
     if (!emailResult.success) {

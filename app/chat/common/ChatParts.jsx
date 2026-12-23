@@ -25,7 +25,7 @@ const renderText = (text) =>
       )
     );
 
-export const ChatBubble = ({ isMe, time, type, content }) => {
+export const ChatBubble = ({ isMe, time, type, content, isAI }) => {
   if (type === "info") {
     return (
       <div className="w-full flex p-4 border-y mb-4">
@@ -47,13 +47,16 @@ export const ChatBubble = ({ isMe, time, type, content }) => {
       >
         {!isMedia && renderText(content)}
         {isMedia && content.type === "image" && (
-          <img src={content.url} alt="Shared in this chat" className="max-w-full h-auto" />
+          <img src={content.url} alt={content.name || "Shared in this chat"} className="max-w-full h-auto" />
         )}
         {isMedia && content.type !== "image" && (
           <video controls src={content.url} className="max-w-full h-auto" />
         )}
       </div>
-      <p className="text-sm font-satoshi mt-2 text-gray-600">{moment(time).fromNow()}</p>
+      <p className="flex items-center gap-1.5 text-sm font-satoshi mt-2 text-gray-600">
+        {isAI && <img src="/assets/svgs/ai-persona.svg" alt="AI" title="Written by AI" className="h-4 w-4" />}
+        {moment(time).fromNow()}
+      </p>
     </div>
   );
 };

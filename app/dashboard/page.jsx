@@ -72,25 +72,10 @@ export default function Dashboard() {
 
 			const { firestore } = await import("../config/firebase");
 
-			// 1) Fetch real chats where user is one of the participants
-			const chatCol = collection(firestore, "chats");
-			const realChatsQuery = query(
-				chatCol,
-				where("users", "array-contains", user.uid)
+			const chats = await getDocs(
+				query(collection(firestore, "demochats"), where("creatorId", "==", user.uid))
 			);
-			const realChatsSnap = await getDocs(realChatsQuery);
-			const realChatsCount = realChatsSnap.size;
-
-			// 2) Fetch demo chats created by this user (merged demochats)
-			const demochatQuery = query(
-				collection(firestore, "demochats"),
-				where("creatorId", "==", user.uid)
-			);
-			const demochatSnap = await getDocs(demochatQuery);
-			const demoChatsCount = demochatSnap.size;
-
-			// 3) Set total chat count
-			setTotalChats(realChatsCount + demoChatsCount);
+			setTotalChats(chats.size);
 		} catch (err) {
 			console.error("Error loading dashboard:", err);
 		} finally {
