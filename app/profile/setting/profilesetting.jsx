@@ -5,6 +5,7 @@ import { Spinner } from "@/app/components/Spinner";
 import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { auth } from "@/app/config/firebase";
 import Button from "@/app/components/Button";
+import { isDemoMode } from "@/app/utils/demoMode";
 
 const ProfileSetting = () => {
 	const router = useRouter();
@@ -64,6 +65,12 @@ const ProfileSetting = () => {
 			setSuccessMessage(null);
 			setError(null);
 
+			if (isDemoMode) {
+				updateUser(formData);
+				setSuccessMessage("Saved for this visit. Demo mode doesn't store changes.");
+				return;
+			}
+
 			const response = await fetch(`/api/users?id=${user.uid}`, {
 				method: "PUT",
 				headers: {
@@ -103,6 +110,11 @@ const ProfileSetting = () => {
 				throw new Error("Password must be at least 8 characters");
 			}
 
+			if (isDemoMode) {
+				setSuccessMessage("Demo mode: no password was changed.");
+				setShowPasswordForm(false);
+				return;
+			}
 
 			if (!auth.currentUser?.email) {
 				throw new Error("Please sign in again before changing your password");
@@ -172,75 +184,80 @@ const ProfileSetting = () => {
 
 					{/* Name */}
 					<div className="mb-4">
-						<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+						<label htmlFor="name" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 							Name
 						</label>
 						<input
 							type="text"
 							name="name"
+							id="name"
 							value={formData.name}
 							onChange={handleInputChange}
-							className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+							className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 							placeholder="Enter your name"
 						/>
 					</div>
 
 					{/* Email */}
 					<div className="mb-4">
-						<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+						<label htmlFor="email" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 							Email
 						</label>
 						<input
 							type="email"
 							name="email"
+							id="email"
 							value={formData.email}
 							onChange={handleInputChange}
-							className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+							className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 							placeholder="Enter your email"
 						/>
 					</div>
 
 					{/* Phone Number */}
 					<div className="mb-4">
-						<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+						<label htmlFor="phoneNumber" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 							Phone Number
 						</label>
 						<input
 							type="tel"
 							name="phoneNumber"
+							id="phoneNumber"
 							value={formData.phoneNumber}
 							onChange={handleInputChange}
-							className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+							className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 							placeholder="Enter your phone number"
 						/>
 					</div>
 
 					{/* Business URL */}
 					<div className="mb-4">
-						<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+						<label htmlFor="businessUrl" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 							Business URL
 						</label>
 						<input
 							type="url"
 							name="businessUrl"
+							id="businessUrl"
 							value={formData.businessUrl}
 							onChange={handleInputChange}
-							className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+							className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 							placeholder="https://example.com"
 						/>
 					</div>
 
 					{/* Qualification Criteria */}
 					<div className="mb-4">
-						<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+						<label htmlFor="qualificationCriteria" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 							Qualification Criteria
 						</label>
 						<textarea
 							name="qualificationCriteria"
+							id="qualificationCriteria"
 							value={formData.qualificationCriteria}
 							onChange={handleInputChange}
-							className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-							placeholder="Describe your qualifications"
+							className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
+							placeholder="e.g., Budget, timeline, location"
 							rows="4"
 						/>
 					</div>
@@ -253,7 +270,7 @@ const ProfileSetting = () => {
 								name="notificationstate"
 								checked={formData.notificationstate}
 								onChange={handleInputChange}
-								className="w-4 h-4 text-blue-600 border border-grey-300 rounded focus:ring-2 focus:ring-blue-500"
+								className="w-4 h-4 text-blue-600 border border-gray-300 rounded focus:ring-2 focus:ring-Primary-500"
 							/>
 						<span className="ml-2 text-sm font-medium" style={{ color: "#171717" }}>
 								Enable Notifications
@@ -274,56 +291,59 @@ const ProfileSetting = () => {
 				</div>
 
 				{/* Password Change Section */}
-				<div className="border-t-2 border-grey-200 pt-6">
+				<div className="border-t-2 border-gray-200 pt-6">
 					<h3 className="text-lg font-cabinet font-bold mb-4" style={{ color: "#171717" }}>Security</h3>
 
 					{!showPasswordForm ? (
 						<button
 							onClick={() => setShowPasswordForm(true)}
-							className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors font-medium"
+							className="px-4 py-2 bg-Primary-500 text-white rounded-lg hover:opacity-90 transition-colors font-medium"
 						>
 							Change Password
 						</button>
 					) : (
 						<div>
 							<div className="mb-4">
-								<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+								<label htmlFor="currentPassword" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 									Current Password
 								</label>
 								<input
 									type="password"
 									name="currentPassword"
+									id="currentPassword"
 									value={passwordData.currentPassword}
 									onChange={handlePasswordChange}
-									className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+									className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 									placeholder="Enter current password"
 								/>
 							</div>
 
 							<div className="mb-4">
-								<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+								<label htmlFor="newPassword" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 									New Password
 								</label>
 								<input
 									type="password"
 									name="newPassword"
+									id="newPassword"
 									value={passwordData.newPassword}
 									onChange={handlePasswordChange}
-									className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+									className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 									placeholder="Enter new password"
 								/>
 							</div>
 
 							<div className="mb-4">
-								<label className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
+								<label htmlFor="confirmPassword" className="block text-sm font-medium mb-1" style={{ color: "#171717" }}>
 									Confirm Password
 								</label>
 								<input
 									type="password"
 									name="confirmPassword"
+									id="confirmPassword"
 									value={passwordData.confirmPassword}
 									onChange={handlePasswordChange}
-									className="w-full px-4 py-2 border border-grey-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+									className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-Primary-500"
 									placeholder="Confirm new password"
 								/>
 							</div>
@@ -332,13 +352,13 @@ const ProfileSetting = () => {
 								<button
 									onClick={handleChangePassword}
 									disabled={loading}
-									className="flex-1 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium disabled:opacity-50"
+									className="flex-1 px-4 py-2 bg-Primary-500 text-white rounded-lg hover:opacity-90 transition-colors font-medium disabled:opacity-50"
 								>
 									{loading ? "Updating..." : "Update Password"}
 								</button>
 								<button
 									onClick={() => setShowPasswordForm(false)}
-									className="flex-1 px-4 py-2 bg-grey-300 rounded-lg hover:bg-grey-400 transition-colors font-medium"
+									className="flex-1 px-4 py-2 bg-gray-200 rounded-lg hover:bg-gray-300 transition-colors font-medium"
 									style={{ color: "#171717" }}
 								>
 									Cancel

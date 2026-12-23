@@ -1,8 +1,8 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Spinner } from "../components/Spinner";
+import { isDemoMode } from "@/app/utils/demoMode";
 
 export function Content({ userData }) {
 	const router = useRouter();
@@ -18,7 +18,7 @@ export function Content({ userData }) {
     const [mediaUrl, setMediaUrl] = useState("/assets/images/temp.jfif"); // default placeholder
 	// Fetch the image from Firebase Storage when the component is rendered
 	useEffect(() => {
-        if (!userData?.uid) {
+        if (!userData?.uid || isDemoMode) {
             setLoading(false);
             return;
         }
@@ -59,6 +59,11 @@ export function Content({ userData }) {
 		// Validate file size (max 2MB)
 		if (file.size > 2 * 1024 * 1024) {
 			alert("Image size must be less than 2MB");
+			return;
+		}
+
+		if (isDemoMode) {
+			setMediaUrl(URL.createObjectURL(file));
 			return;
 		}
 
@@ -132,13 +137,12 @@ export function Content({ userData }) {
 				<div className="flex overflow-hidden flex-col items-center justify-center w-full p-6 gap-4">
 					{/* Avatar Section */}
 					<div className="relative flex items-center justify-center">
-						<Image
+						<img
 							src={mediaUrl || "/assets/images/temp.jfif"}
 							alt="Profile"
 							width={90}
 							height={90}
-							priority
-							className="rounded-full outline outline-[3px] outline-[#5B49EF] border-[3px] border-white object-cover"
+							className="w-[90px] h-[90px] rounded-full outline outline-[3px] outline-[#5B49EF] border-[3px] border-white object-cover"
 						/>
 						<button
 							onClick={triggerFileInput}
@@ -161,11 +165,11 @@ export function Content({ userData }) {
 
 					{/* Preview Button */}
 					<button
-						className="flex items-center gap-2 text-base tracking-normal leading-none text-indigo-600"
+						className="flex items-center gap-2 py-2 text-base text-Primary-500"
 						onClick={Preview}
 					>
 						<div className="px-2">Preview my profile</div>
-						<Image
+						<img
 							src="/assets/svgs/next_profile.svg"
 							width="20"
 							height="20"

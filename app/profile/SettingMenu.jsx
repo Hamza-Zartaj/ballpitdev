@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { MenuItem } from "./MenuItem";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../contexts/AuthProvider";
@@ -51,41 +50,13 @@ const menuItems = [
 	},
 ];
 
-export function SettingsMenu({ data }) {
+export function SettingsMenu() {
 	const router = useRouter();
 	const { user, loading } = useAuth();
 
 	if (loading || !user) {
 		return <Spinner />;
 	}
-
-	const [creatorAvatar, setCreatorAvatar] = useState(user?.photoURL || "");
-	const [avatarLoading, setAvatarLoading] = useState(true);
-
-	// fetch your stored avatars & pick the “main” one
-	useEffect(() => {
-		if (!user?.uid) return;
-		const fetchDefaultPhotos = async (uid) => {
-			try {
-				const response = await fetch(`/api/avatar?all=1&id=${uid}`);
-				if (!response.ok) {
-					const errorText = await response.text();
-					throw new Error(`HTTP ${response.status}: ${errorText}`);
-				}
-				const data = await response.json();
-				// data.avatars is an array, data.main is the index
-				setCreatorAvatar(data.avatars?.[data.main] || data.avatars?.[0] || user.photoURL);
-			} catch (err) {
-				console.error("Error fetching avatar:", err);
-				setCreatorAvatar(user.photoURL);
-			} finally {
-				setAvatarLoading(false);
-			}
-		};
-
-		fetchDefaultPhotos(user.uid);
-	}, [user.uid, user.photoURL]);
-
 
 	const handleClick = async (order) => {
 		switch (order) {

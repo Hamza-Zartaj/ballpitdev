@@ -4,7 +4,7 @@ import moment from "moment";
 
 const AIChatBubble = ({ isMe, time, content, modal, className }) => {
   return (
-    <div className={`w-full flex flex-col ${className}`}>
+    <div className={`w-full flex flex-col ${className ?? ""}`}>
       <div className={`flex ${isMe ? "justify-end" : ""}`}>
         <div
           className={`p-4 rounded-t-3xl max-w-[80%] text-md break-words ${
@@ -21,7 +21,7 @@ const AIChatBubble = ({ isMe, time, content, modal, className }) => {
           isMe ? "justify-end" : "justify-start"
         }`}
       >
-        <img className="h-6 w-6 mr-2.5" src="/assets/svgs/ai-persona.svg" />
+        {!isMe && <img className="h-6 w-6 mr-2.5" src="/assets/svgs/ai-persona.svg" alt="AI" />}
         <p className={`text-sm font-satoshi`}>
           {moment(time).format("HH:mm")}
         </p>

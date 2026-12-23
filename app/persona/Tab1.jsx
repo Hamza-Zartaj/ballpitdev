@@ -2,10 +2,8 @@ import { useAuth } from "@/app/contexts/AuthProvider";
 import { useEffect, useState } from "react";
 import AIChatBubble from "./AIChatBubble";
 import Modal from "../components/Modal";
+import { isDemoMode } from "@/app/utils/demoMode";
 
-const portfolioMode =
-  process.env.NODE_ENV !== "production" &&
-  process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
 
 const ChipItem = (props) => {
   const { active, children, onClick } = props;
@@ -41,20 +39,17 @@ const Tab1 = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const { user } = useAuth();
-
-  // Single user type — all users have full persona access
-  useEffect(() => {
-    // No guest restrictions needed
-  }, [user]);
 
   // Load initial config from database
   useEffect(() => {
-    if (portfolioMode) {
-      setPersonaName("Alex's Sales Assistant");
-      setPersonality(CONSTS.PERSONALITY.FRIENDLY);
-      setExtraPrompt("We help growing businesses turn website visitors into qualified leads.");
-      setShareImage(true);
+    if (isDemoMode) {
+      const { name, personality, extraPrompt, shareImage } = user.personaSetting;
+      setPersonaName(name);
+      setPersonality(personality);
+      setExtraPrompt(extraPrompt);
+      setShareImage(shareImage);
       return;
     }
 
@@ -95,7 +90,7 @@ const Tab1 = () => {
   }, [user]);
 
   const savePersonaSettings = async (setting) => {
-    if (portfolioMode) {
+    if (isDemoMode) {
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
       return;
@@ -104,6 +99,7 @@ const Tab1 = () => {
     try {
       setIsSaving(true);
       setSaveSuccess(false);
+      setSaveFailed(false);
       const res = await fetch(`/api/users/persona?id=${user.uid}`, {
         method: "POST",
         headers: {
@@ -111,12 +107,12 @@ const Tab1 = () => {
         },
         body: JSON.stringify(setting),
       });
-      if (res.ok) {
-        setSaveSuccess(true);
-        setTimeout(() => setSaveSuccess(false), 3000); // Hide success message after 3s
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000); // Hide success message after 3s
     } catch (e) {
-      
+      console.error("Saving persona failed:", e);
+      setSaveFailed(true);
     } finally {
       setIsSaving(false);
     }
@@ -140,7 +136,7 @@ const Tab1 = () => {
 
   const uploadToFirebase = async (file) => {
     try {
-      if (portfolioMode) {
+      if (isDemoMode) {
         return URL.createObjectURL(file);
       }
 
@@ -194,7 +190,7 @@ const Tab1 = () => {
 
   return (
     <>
-      <div className="p-6 w-full overflow-y-auto">
+      <div className="p-6 w-full">
         <p className="font-cabinet text-lg">Persona Name</p>
         <p className="text-gray-600 text-base">
           Set the name for your AI persona that will be used in conversations
@@ -203,6 +199,7 @@ const Tab1 = () => {
           type="text"
           value={personaName}
           onChange={(e) => setPersonaName(e.target.value)}
+          aria-label="Persona name"
           placeholder="e.g., Sarah, Tech Support Team, Customer Service AI"
           className="mt-2 w-full px-6 py-2 h-14 rounded-full 
           border-[1px] border-Grey-600 
@@ -216,11 +213,12 @@ const Tab1 = () => {
         </p>
         <div className="relative">
           <select
+            aria-label="AI personality"
             className="mt-2 w-full px-6 py-2 h-16 rounded-full 
             border-[1px] border-Grey-600 
             hover:border-Primary-400 focus:border-Primary-400 focus:ring-2 focus:ring-Primary-200
             appearance-none cursor-pointer
-            font-satoshi text-base text-Grey-600
+            font-satoshi text-base text-gray-900
             bg-white transition-all duration-200 ease-in-out"
             value={personality}
             onChange={(e) => setPersonality(e.target.value)}
@@ -266,10 +264,11 @@ const Tab1 = () => {
           <div
             className={`w-full h-40 pr-1 pb-1 pl-2 pt-1.5 mt-2
                       border-[1.2px] rounded-2xl resize-none 
-                      focus-within:border-purple-500 text-gray-700
+                      focus-within:border-Primary-500 text-gray-700
                       focus:border-Primary-400 border-Grey-700`}
           >
             <textarea
+              aria-label="About your business"
               value={extraPrompt}
               onChange={(e) => setExtraPrompt(e.target.value)}
               placeholder="E.g., 'I sell handmade jewelry. Focus on quality, customization, and fast shipping. Be enthusiastic about unique pieces.'"
@@ -287,11 +286,12 @@ const Tab1 = () => {
                 Let the AI automatically share your product images and videos during conversations. This helps showcase your offerings and increase customer confidence
               </p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer h-6">
+            <label className="relative inline-flex flex-shrink-0 ml-4 items-center cursor-pointer h-6">
               <input
                 checked={shareImage}
                 onChange={(e) => setShareImage(e.target.checked)}
                 type="checkbox"
+                aria-label="Allow AI to share images and videos"
                 className="sr-only peer"
               />
               <div
@@ -325,11 +325,12 @@ const Tab1 = () => {
                       src={image.url}
                       autoPlay
                       alt={`Uploaded ${index}`}
-                      className="w-48 h-48 object-cover rounded-[20px] shadow-md cursor-pointer "
+                      className="w-full aspect-square object-cover rounded-[20px] shadow-md cursor-pointer "
                     />
                     <button
-                      onClick={() => removeImage(index)} // Optional close icon for accessibility
-                      className="absolute -top-2 right-3 w-7 h-7 border-[5px] border-white bg-black  rounded-full flex items-center justify-center text-white"
+                      onClick={() => removeImage(index)}
+                      aria-label="Remove"
+                      className="absolute -top-2 -right-2 w-7 h-7 border-[5px] border-white bg-black  rounded-full flex items-center justify-center text-white"
                     >
                       ×
                     </button>
@@ -339,11 +340,12 @@ const Tab1 = () => {
                     <img
                       src={image.url}
                       alt={`Uploaded ${index}`}
-                      className="w-48 h-48 object-cover rounded-[20px] shadow-md cursor-pointer "
+                      className="w-full aspect-square object-cover rounded-[20px] shadow-md cursor-pointer "
                     />
                     <button
-                      onClick={() => removeImage(index)} // Optional close icon for accessibility
-                      className="absolute -top-2 right-3 w-7 h-7 border-[5px] border-white bg-black  rounded-full flex items-center justify-center text-white"
+                      onClick={() => removeImage(index)}
+                      aria-label="Remove"
+                      className="absolute -top-2 -right-2 w-7 h-7 border-[5px] border-white bg-black  rounded-full flex items-center justify-center text-white"
                     >
                       ×
                     </button>
@@ -361,7 +363,7 @@ const Tab1 = () => {
               } w-full mt-2 py-3 px-4 rounded-full text-Primary-500 font-medium flex justify-center items-center bg-Primary-800 hover:opacity-90`}
             htmlFor="file-input"
           >
-            <img src="/assets/svgs/upload.svg" className="mr-2" />
+            <img src="/assets/svgs/upload.svg" alt="" className="mr-2" />
             Upload Your Media
           </label>
           <input
@@ -376,9 +378,12 @@ const Tab1 = () => {
 
         {/* Save Button */}
         <div className="flex flex-col gap-3 mt-10 pb-10">
+          {saveFailed && (
+            <p role="alert" className="text-red-700 text-center">Your changes were not saved. Please try again.</p>
+          )}
           {saveSuccess && (
-            <div className="w-full bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-full text-center">
-              ✓ Persona settings saved successfully!
+            <div role="status" className="w-full bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-full text-center">
+              Persona settings saved
             </div>
           )}
           <button
@@ -387,7 +392,7 @@ const Tab1 = () => {
             className={`w-full h-14 rounded-full font-satoshi font-medium text-white transition-all duration-200 ${
               isSaving
                 ? "bg-gray-400 cursor-not-allowed opacity-70"
-                : "bg-Primary-500 hover:bg-Primary-600 active:scale-95"
+                : "bg-Primary-500 hover:opacity-90 active:scale-95"
             }`}
           >
             {isSaving ? "Saving..." : "Save Persona Settings"}

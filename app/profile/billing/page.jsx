@@ -6,6 +6,8 @@ import { useSubscription } from "../../hooks/useSubscription";
 import { useRouter } from "next/navigation";
 import Header from "../../components/Header";
 import MenuBar from "../../components/MenuBar";
+import { useNewNotification } from "../../contexts/NewNotificationProvider";
+import { isDemoMode } from "../../utils/demoMode";
 
 const STATUS_CONFIG = {
   trialing: { label: "Trial", color: "bg-blue-100 text-blue-800", dot: "bg-blue-500" },
@@ -19,6 +21,7 @@ export default function BillingPage() {
   const { user } = useAuth();
   const { status, priceId, subscriptionEndDate, isActive, loading, stripeCustomerId } = useSubscription();
   const router = useRouter();
+  const { showNotification } = useNewNotification();
   const [portalLoading, setPortalLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState(null);
@@ -29,12 +32,16 @@ export default function BillingPage() {
   const monthlyPriceId = process.env.NEXT_PUBLIC_STRIPE_MONTHLY_PRICE_ID;
   const yearlyPriceId = process.env.NEXT_PUBLIC_STRIPE_YEARLY_PRICE_ID;
   let planName = "—";
-  if (priceId === monthlyPriceId) planName = "Monthly";
+  if (isDemoMode || priceId === monthlyPriceId) planName = "Monthly";
   else if (priceId === yearlyPriceId) planName = "Yearly";
   else if (priceId) planName = "Custom";
 
   const handleManageBilling = async () => {
     if (!user?.uid) return;
+    if (isDemoMode) {
+      showNotification("Demo mode: in the live app this opens Stripe's billing portal.", "info", 5000);
+      return;
+    }
     setPortalLoading(true);
     try {
       const res = await fetch("/api/stripe/create-portal-session", {
@@ -47,9 +54,11 @@ export default function BillingPage() {
         window.location.href = data.url;
       } else {
         console.error("Portal error:", data.error);
+        showNotification("Couldn't open the billing portal. Please try again.", "error");
       }
     } catch (err) {
       console.error("Portal error:", err);
+      showNotification("Couldn't open the billing portal. Please try again.", "error");
     } finally {
       setPortalLoading(false);
     }
@@ -98,11 +107,11 @@ export default function BillingPage() {
 
             <div className="grid sm:grid-cols-3 gap-5">
               <div>
-                <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-1">Plan</p>
+                <p className="text-xs font-medium text-gray-600 mb-1">Plan</p>
                 <p className="text-base font-semibold text-gray-900">{isActive ? planName : "—"}</p>
               </div>
               <div>
-                <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-1">
+                <p className="text-xs font-medium text-gray-600 mb-1">
                   {status === "canceled" ? "Ended" : "Renews"}
                 </p>
                 <p className="text-base font-semibold text-gray-900">
@@ -112,7 +121,7 @@ export default function BillingPage() {
                 </p>
               </div>
               <div>
-                <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-1">Account</p>
+                <p className="text-xs font-medium text-gray-600 mb-1">Account</p>
                 <p className="text-sm text-gray-700 truncate">{user?.email || user?.uid}</p>
               </div>
             </div>
@@ -130,7 +139,7 @@ export default function BillingPage() {
           ) : (
             <button
               onClick={() => router.push("/checkout")}
-              className="w-full bg-purple-600 text-white font-semibold py-3.5 rounded-lg hover:bg-purple-700 transition-colors mb-4"
+              className="w-full bg-Primary-500 text-white font-semibold py-3.5 rounded-lg hover:opacity-90 transition-colors mb-4"
             >
               Subscribe Now
             </button>
@@ -185,11 +194,10 @@ export default function BillingPage() {
             <ul className="space-y-3">
               {[
                 "Unlimited conversations",
-                "AI-powered responses",
-                "SMS lead delivery",
-                "Custom training",
-                "Analytics dashboard",
-                "24/7 availability",
+                "AI replies in your chosen tone",
+                "Transcripts sent to your email",
+                "Google Sheets export",
+                "Product images shared in chat",
               ].map((feature, i) => (
                 <li key={i} className="flex items-center text-gray-700 text-sm">
                   <svg className={`w-4 h-4 mr-3 flex-shrink-0 ${isActive ? "text-green-500" : "text-gray-300"}`} fill="currentColor" viewBox="0 0 20 20">

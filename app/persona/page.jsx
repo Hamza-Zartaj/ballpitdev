@@ -1,30 +1,16 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Header from "../components/Header";
 import MenuBar from "../components/MenuBar";
 import Tab1 from "./Tab1";
 import Tab2 from "./Tab2";
 import { useRouter } from "next/navigation";
-import { useNewNotification } from "../contexts/NewNotificationProvider";
-import { useAuth } from "../contexts/AuthProvider";
 import { useSubscription } from "../hooks/useSubscription";
 
 const PersonaPage = () => {
   const [activeTab, setActiveTab] = useState("tab1");
-  const { loading, user } = useAuth();
   const router = useRouter();
-  const { showNotification = () => {} } = useNewNotification() || {};
   const { isActive: hasActiveSubscription, loading: subLoading } = useSubscription();
-
-  useEffect(() => {
-    // Single user type — no guest restriction
-  }, [user]);
-
-  if (status === "unauthenticated") {
-    showNotification("You are not signed in. Please sign in.", "error");
-    router.push("/auth/signin");
-    return null;
-  }
 
   // ── Subscription gate ──────────────────────────────────────────────────
   if (!subLoading && !hasActiveSubscription) {
@@ -33,8 +19,8 @@ const PersonaPage = () => {
         <Header text="AI Persona" />
         <div className="flex-grow overflow-y-auto pt-[90px] pb-[80px] flex items-center justify-center">
           <div className="text-center px-6 max-w-md">
-            <div className="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <svg className="w-8 h-8 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-16 h-16 bg-Primary-800 rounded-full flex items-center justify-center mx-auto mb-4">
+              <svg className="w-8 h-8 text-Primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
               </svg>
             </div>
@@ -44,7 +30,7 @@ const PersonaPage = () => {
             </p>
             <button
               onClick={() => router.push("/checkout")}
-              className="bg-purple-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-purple-700 transition-colors"
+              className="bg-Primary-500 text-white px-6 py-3 rounded-lg font-semibold hover:opacity-90 transition-colors"
             >
               View Plans
             </button>
@@ -59,8 +45,8 @@ const PersonaPage = () => {
     <div className="flex flex-col h-dvh bg-white">
       <Header text="AI Persona" />
 
-      <div className="flex-grow overflow-y-auto pt-[90px] pb-[80px]">
-      <div className="w-full min-h-14 flex justify-between">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col pt-[73px] pb-[89px]">
+      <div className="w-full min-h-14 flex justify-between flex-shrink-0">
         <button
           className={`w-full ${
             activeTab === "tab1"

@@ -5,18 +5,15 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../contexts/AuthProvider";
 import MenuBar from "../components/MenuBar";
 import { Spinner } from "../components/Spinner";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { useNewNotification } from "../contexts/NewNotificationProvider";
 import { collection, getDocs, query, where } from "firebase/firestore";
-
-const portfolioMode =
-	process.env.NODE_ENV !== "production" &&
-	process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
+import { isDemoMode } from "../utils/demoMode";
+import { SAMPLE_CHATS } from "../utils/sampleData";
 
 export default function Dashboard() {
 	const router = useRouter();
 	const { user, loading } = useAuth();
-	const { updateUser } = useAuth();
+	const { showNotification } = useNewNotification();
 
 	const [dashboardLoading, setDashboardLoading] = useState(true);
 	const [totalChats, setTotalChats] = useState(0);
@@ -32,7 +29,7 @@ export default function Dashboard() {
 	// Fetch avatar
 	useEffect(() => {
 		if (!user?.uid) return;
-		if (portfolioMode) return;
+		if (isDemoMode) return;
 		let active = true;
 
 		(async () => {
@@ -68,8 +65,8 @@ export default function Dashboard() {
 		if (!user?.uid) return;
 		try {
 			setDashboardLoading(true);
-			if (portfolioMode) {
-				setTotalChats(128);
+			if (isDemoMode) {
+				setTotalChats(SAMPLE_CHATS.length);
 				return;
 			}
 
@@ -129,10 +126,10 @@ export default function Dashboard() {
 			}
 			
 			setLinkCopied(true);
-			toast.success("Link copied to clipboard!");
+			showNotification("Link copied", "success");
 			setTimeout(() => setLinkCopied(false), 2000);
 		} catch {
-			toast.error("Failed to copy link");
+			showNotification("Couldn't copy the link. Please copy it by hand.", "error");
 		}
 	};
 
@@ -161,12 +158,12 @@ export default function Dashboard() {
 										className="w-full h-full object-cover"
 									/>
 								) : (
-									<div className="w-full h-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-medium text-lg">
+									<div className="w-full h-full bg-Primary-500 flex items-center justify-center text-white font-medium text-lg">
 										{user?.name?.charAt(0)?.toUpperCase() || "U"}
 									</div>
 								)
 							) : (
-								<div className="w-full h-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-medium text-lg">
+								<div className="w-full h-full bg-Primary-500 flex items-center justify-center text-white font-medium text-lg">
 									{user?.name?.charAt(0)?.toUpperCase() || "U"}
 								</div>
 							)}
@@ -184,19 +181,20 @@ export default function Dashboard() {
 			{/* Scrollable Content */}
 			<div className="flex-1 overflow-y-auto px-4 py-5 space-y-5 pb-24 pt-24">
 				{/* Total Chats Stat Card */}
-				<div className="rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 p-5 text-white shadow-lg">
+				<div className="rounded-2xl bg-Primary-500 p-5 text-white shadow-lg">
 					<div className="flex items-center justify-between">
 						<div>
-							<p className="text-sm font-medium text-indigo-100">
+							<p className="text-sm font-medium text-white">
 								Total Chats
 							</p>
 							<p className="text-4xl font-bold mt-1">{totalChats}</p>
-							<p className="text-xs text-indigo-200 mt-1">
+							<p className="text-xs text-white/90 mt-1">
 								All-time conversations
 							</p>
 						</div>
 						<button
 							onClick={() => router.push("/chat/list")}
+							aria-label="Open chats"
 							className="w-14 h-14 rounded-2xl bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors cursor-pointer"
 						>
 							<svg
@@ -220,7 +218,7 @@ export default function Dashboard() {
 				<div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
 					<div className="flex items-center gap-2 mb-3">
 						<svg
-							className="w-5 h-5 text-indigo-600"
+							className="w-5 h-5 text-Primary-500"
 							fill="none"
 							viewBox="0 0 24 24"
 							stroke="currentColor"
@@ -249,7 +247,7 @@ export default function Dashboard() {
 							className={`px-4 py-3 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
 								linkCopied
 									? "bg-green-500 text-white"
-									: "bg-indigo-600 text-white hover:bg-indigo-700"
+									: "bg-Primary-500 text-white hover:opacity-90"
 							} disabled:opacity-50 disabled:cursor-not-allowed`}
 						>
 							{linkCopied ? "Copied!" : "Copy"}
@@ -261,7 +259,7 @@ export default function Dashboard() {
 				<div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
 					<div className="flex items-center gap-2 mb-3">
 						<svg
-							className="w-5 h-5 text-indigo-600"
+							className="w-5 h-5 text-Primary-500"
 							fill="none"
 							viewBox="0 0 24 24"
 							stroke="currentColor"
@@ -288,7 +286,7 @@ export default function Dashboard() {
 							Open AI Persona Settings
 						</span>
 						<svg
-							className="w-5 h-5 text-zinc-400 group-hover:text-indigo-600 transition-colors"
+							className="w-5 h-5 text-zinc-400 group-hover:text-Primary-500 transition-colors"
 							fill="none"
 							viewBox="0 0 24 24"
 							stroke="currentColor"
@@ -307,12 +305,6 @@ export default function Dashboard() {
 			{/* Bottom Menu Bar */}
 			<MenuBar />
 
-			<ToastContainer
-				position="top-center"
-				autoClose={2000}
-				hideProgressBar
-				closeOnClick
-			/>
 		</div>
 	);
 }

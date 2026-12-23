@@ -7,6 +7,7 @@ import OnlineStatus from "./OnlineStatus";
 import Header from "@/app/components/Header";
 import Avatar from "@/app/components/AvatarPreview";
 import { Spinner } from "@/app/components/Spinner";
+import { isDemoMode } from "@/app/utils/demoMode";
 import MenuBar from "@/app/components/MenuBar";
 
 function ProfileView() {
@@ -71,7 +72,12 @@ function ProfileView() {
 
 	// UseEffect to fetch user data when the user exists
 	useEffect(() => {
-		if (user?.uid) {
+		if (user && isDemoMode) {
+			setUserData(user);
+			setMediaUrl("/assets/images/temp.jfif");
+			setMediaType("image");
+			setLoading(false);
+		} else if (user?.uid) {
 			fetchUserData(user.uid); // Fetch user data using user.uid
 		}
 	}, [user]);
@@ -142,7 +148,7 @@ function ProfileView() {
 									href={userData.businessUrl}
 									target="_blank"
 									rel="noopener noreferrer"
-									className="text-sm text-indigo-600 hover:underline truncate">
+									className="text-sm text-Primary-500 hover:underline truncate">
 									{userData.businessUrl}
 								</a>
 							</div>
@@ -177,26 +183,9 @@ function ProfileView() {
 									)}
 									Email: {userData?.emailVerified ? "Verified" : "Not Verified"}
 								</p>
-								<p className="text-xs text-gray-600 flex items-center gap-2">
-									{userData?.phoneVerified ? (
-										<span className="w-2 h-2 bg-green-500 rounded-full"></span>
-									) : (
-										<span className="w-2 h-2 bg-gray-300 rounded-full"></span>
-									)}
-									Phone: {userData?.phoneVerified ? "Verified" : "Not Verified"}
-								</p>
 							</div>
 						</div>
 
-						{/* SMS Phone */}
-						{userData?.smsPhone && (
-							<div className="mb-4">
-								<h3 className="text-sm font-semibold text-gray-800 mb-1">
-									SMS Forwarding
-								</h3>
-								<p className="text-xs text-gray-600">{userData.smsPhone}</p>
-							</div>
-						)}
 					</div>
 				</div>
 			</div>

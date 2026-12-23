@@ -53,7 +53,7 @@ export default function ProfileLayout() {
 
 					{/* SettingsMenu Section */}
 					<div className="mt-2">
-						<SettingsMenu data={user} />
+						<SettingsMenu />
 					</div>
 				</div>
 			</div>
