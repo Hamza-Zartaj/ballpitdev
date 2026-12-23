@@ -88,7 +88,7 @@ Verified controls include:
 - Transcript saves require a valid guest chat ID and existing guest chat record.
 - A chat in which the visitor wrote nothing is not saved or emailed.
 - Hosts can switch the emails off in their profile settings.
-- Transcript email delivery uses a Firestore transaction gate to avoid duplicate sends and overlapping retry attempts.
+- Transcript email delivery uses a Firestore transaction gate to avoid duplicate sends, with at most two emails per chat.
 - Transcript email rendering escapes message text and related transcript fields.
 
 ## AI Access Controls

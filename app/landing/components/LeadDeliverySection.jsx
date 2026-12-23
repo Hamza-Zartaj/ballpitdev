@@ -1,7 +1,7 @@
 const STEPS = [
   { title: "It asks your questions", text: "Budget, timeline, location: you choose what the assistant should find out." },
-  { title: "It knows when the chat is over", text: "After 75 quiet seconds the chat closes and the transcript is saved." },
-  { title: "You get the lead by email", text: "Read the conversation in your inbox, or export it to Google Sheets." },
+  { title: "You get the lead right away", text: "The moment a visitor leaves an email or phone number, it's in your inbox. The chat goes on." },
+  { title: "The full conversation follows", text: "When the chat ends, you get the rest by email, or export it to Google Sheets." },
 ];
 
 const TRANSCRIPT = [

@@ -1,3 +1,5 @@
+import { findContact } from "../lib/contact";
+
 // Everything demo mode shows in place of real accounts, chats and AI replies.
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
 
@@ -73,13 +75,15 @@ const REPLIES = [
   "Perfect, I'll pass all of this on to Alex. Is there anything else you'd like to know?",
 ];
 
+const EMAIL_QUESTION = 2; // its place in REPLIES
+
 const SCRIPT_NOTE =
   "This is a demo, so my replies are scripted. In the live app, Google Gemini writes them from the host's business details.";
 
 /** Same shape as the live reply: some text, plus any photos. */
 export const sampleReply = (messages, persona = SAMPLE_USER.personaSetting) => {
   const asked = messages.filter((message) => message.isMe);
-  const text = String(asked.at(-1)?.content).toLowerCase();
+  const text = String(asked.at(-1)?.content).toLowerCase().replace(/\S*@\S*/g, ""); // "@example.com" asks for nothing
   const photos = persona.shareImage ? persona.images : [];
 
   if (/photo|picture|image|video|example|show|\bsee\b/.test(text)) {
@@ -88,5 +92,9 @@ export const sampleReply = (messages, persona = SAMPLE_USER.personaSetting) => {
     const photo = match ?? photos[0];
     return { content: `Sure! Here it is: ${photo.name}.`, images: [photo] };
   }
-  return { content: REPLIES[asked.length - 1] ?? SCRIPT_NOTE, images: [] };
+
+  // Someone who already left their contact details isn't asked for them again.
+  const contactAt = asked.findIndex((message) => message.type === "text" && findContact([message.content]));
+  const skipQuestion = contactAt >= 0 && contactAt <= EMAIL_QUESTION && asked.length > EMAIL_QUESTION;
+  return { content: REPLIES[asked.length - 1 + (skipQuestion ? 1 : 0)] ?? SCRIPT_NOTE, images: [] };
 };

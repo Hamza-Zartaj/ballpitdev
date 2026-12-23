@@ -4,6 +4,7 @@ import { get, off, onChildAdded, onValue, push, ref, set } from "firebase/databa
 import { increment } from "firebase/firestore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { database } from "@/app/config/firebase";
+import { findContact } from "../lib/contact";
 import { getById, updateOne } from "../utils/firebase/firestore";
 
 export const DemoChatContext = createContext();
@@ -55,11 +56,8 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
     clearTimeout(inactivityTimerRef.current);
 
     try {
-      // The email is built from the saved transcript, so the order matters.
-      const saved = await post("/api/transcripts/save", { chatId });
-      if (!saved.ok) throw new Error(`Saving the transcript failed: ${saved.status}`);
-      // The route name is historical: it sends an email.
-      if (!(await saved.json()).skipped) await post("/api/sms/send", { chatId });
+      const response = await post("/api/transcripts/save", { chatId, reason: "ended" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
     } catch (err) {
       console.error(`Error sending the transcript of ${chatId}:`, err);
     }
@@ -247,6 +245,17 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
     };
   }, [chatId, guest, guestAuthor, hostAuthor, me, resetInactivityTimer, setTyping]);
 
+  // A closed tab can't run the timer, so the server takes over whenever the page is hidden.
+  useEffect(() => {
+    if (!guest || !chatId) return;
+    const handleHidden = () => {
+      if (document.visibilityState !== "hidden" || chatEndedRef.current) return;
+      navigator.sendBeacon("/api/transcripts/save", JSON.stringify({ chatId, reason: "leaving" }));
+    };
+    document.addEventListener("visibilitychange", handleHidden);
+    return () => document.removeEventListener("visibilitychange", handleHidden);
+  }, [chatId, guest]);
+
   useEffect(() => {
     if (!chatId) return;
     const typingRef = ref(database, `demoTyping/${chatId}`);
@@ -277,6 +286,13 @@ export const DemoChatProvider = ({ children, chatId, guest, host }) => {
           lastMessageTime: new Date(),
           ...(guest && { unread: increment(1) }),
         });
+
+        // Contact details make this a lead, so the host hears about it now. The chat goes on.
+        if (guest && type === "text" && findContact([content])) {
+          post("/api/transcripts/save", { chatId, reason: "lead" }).catch((err) =>
+            console.error("Error sending the lead:", err)
+          );
+        }
       } catch (err) {
         console.error("Error sending the message:", err);
       }

@@ -85,6 +85,8 @@ Guest chats are represented by generated guest chat records in the `demochats` c
 
 The visitor's browser asks for each AI reply. Several quick messages get one reply, and the assistant stays quiet when the host answers first. The chat closes after 75 quiet seconds.
 
+When a visitor writes an email address or phone number, the host is emailed at once and the chat goes on. When the page is hidden or closed, the browser tells the server, which ends the chat once nothing new has been written for 80 seconds.
+
 Transcripts are built on the server from the stored messages, and only when the visitor wrote something.
 
 ## AI Architecture
@@ -118,7 +120,7 @@ Application feature checks rely on subscription fields synchronized into Firesto
 
 Transcript save routes fetch canonical messages server-side before persisting transcript records. The transcript controller stores one transcript per chat in Firestore and copies it to Google Sheets after the response is sent.
 
-Resend is used for verification emails, password reset emails, and transcript delivery. Transcript email delivery for guest chats uses Firestore transaction state to avoid duplicate sends and queue overlapping retry attempts. Email HTML output escapes transcript content before rendering.
+Resend is used for verification emails, password reset emails, and transcript delivery. A guest chat produces at most two emails, one for the lead and one when the chat ends, and the second only if the visitor wrote more after the first. A Firestore transaction prevents duplicates. Email HTML output escapes transcript content before rendering.
 
 ## Google Integration
 

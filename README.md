@@ -20,13 +20,13 @@ npm run dev
 Open http://localhost:3000. To see both sides of the product:
 
 1. **Host:** choose "Get started free" and sign up (any email, any 4 digits as the code).
-2. **Visitor:** open the instant chat link from the dashboard and send a message. The chat closes after 75 quiet seconds, like the live app.
+2. **Visitor:** open the instant chat link from the dashboard and send a message. Leave an email or phone number to see the lead the host would get. The chat closes after 75 quiet seconds, like the live app.
 
 ## What it does
 
 - **Guest chat:** a public link per host, with consent, typing indicator, photo and video messages, and an automatic close after 75 seconds of silence.
 - **AI persona:** the host sets a name, tone, business description and up to 8 named photos or videos, then tests the assistant before sharing it. The assistant sends the matching photo when a visitor asks to see something. Replies come from Google Gemini.
-- **Leads by email:** a finished chat is saved, emailed to the host through Resend and optionally copied to Google Sheets.
+- **Leads by email:** the host is emailed through Resend the moment a visitor leaves an email or phone number, and gets the full conversation when the chat ends. Chats can also be copied to Google Sheets.
 - **Live inbox:** hosts read chats and answer in person, over Firebase Realtime Database.
 - **Subscriptions:** Stripe Checkout with a 7-day trial, the billing portal, and webhooks that switch AI replies on and off.
 - **Accounts:** sign-up and sign-in as a conversation, email codes, password reset and account deletion.
@@ -73,10 +73,10 @@ npm start          # serve the build
 
 ## Known limitations
 
-- If a visitor closes the tab before the 75 seconds are up, the chat stays in the host's inbox but no email is sent. Fixing this needs a scheduled server job.
+- After a visitor closes the tab, the server waits for the chat to go quiet before it emails the transcript. If the server stops during that wait, that email is lost. Leads with contact details are emailed at once.
 - The public routes that send codes and transcript emails have no rate limit per visitor.
 - `firestore.rules` is not in the repository. Rules must be set in the Firebase console.
-- Automated tests cover the rules for photos, verification codes and Stripe subscriptions, not the screens.
+- Automated tests cover the rules for photos, contact details, verification codes and Stripe subscriptions, not the screens.
 
 ## Author
 

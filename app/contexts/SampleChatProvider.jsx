@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DemoChatContext, INACTIVITY_TIMEOUT_MS } from "./DemoChatProvider";
+import { findContact } from "../lib/contact";
 import { SAMPLE_CHATS, SAMPLE_GREETING, SAMPLE_USER, sampleReply } from "../utils/sampleData";
 
 const REPLY_DELAY_MS = 1500;
@@ -43,6 +44,10 @@ export default function SampleChatProvider({ chatId, guest = false, children }) 
   const sendMessage = useCallback(
     (content, type = "text") => {
       const next = [...messagesRef.current, newMessage(content, true, type)];
+      const contact = guest && type === "text" && findContact([content]);
+      if (contact && !next.some((message) => message.type === "lead")) {
+        next.push(newMessage({ hostName: SAMPLE_USER.name.split(" ")[0], ...contact }, false, "lead"));
+      }
       setMessages(next);
 
       const answered = next.filter((message) => message.isMe).length - sample.messages.filter((message) => message.isMe).length;

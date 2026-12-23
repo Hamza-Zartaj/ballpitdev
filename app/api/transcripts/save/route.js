@@ -1,7 +1,10 @@
-import { adminDb } from "@/app/config/firebase-admin";
+import { after } from "next/server";
 import { isValidId, readJsonBody } from "@/app/utils/apiValidation";
 
 export const runtime = "nodejs";
+export const maxDuration = 300; // the wait after a visitor leaves
+
+const REASONS = ["lead", "leaving", "ended"];
 
 const getBaseUrl = (req) => {
   const configured = process.env.APP_URL || process.env.VERCEL_URL;
@@ -14,36 +17,35 @@ const getBaseUrl = (req) => {
   return new URL(req.url).origin;
 };
 
+/** Saves a guest chat and emails it to the host. See transcriptController.deliver for the rules. */
 export const POST = async (req) => {
   try {
-    const { chatId } = await readJsonBody(req, { maxBytes: 4096 });
+    const { chatId, reason = "ended" } = await readJsonBody(req, { maxBytes: 4096 });
 
     if (!isValidId(chatId, { prefix: "guest-" })) {
       return Response.json({ error: "Valid chatId is required" }, { status: 400 });
     }
-
-    const chatSnap = await adminDb.collection("demochats").doc(chatId).get();
-    const chat = chatSnap.data();
-    if (!chat?.creatorId) {
-      return Response.json({ error: "Chat not found" }, { status: 404 });
-    }
-
-    const { default: fetchAllMessages } = await import("@/app/utils/fetchAllMessages");
-    const messages = await fetchAllMessages(chatId);
-
-    // Someone who only opened the link is not a lead, so there is nothing to save or email.
-    if (!messages.some((message) => message.author === `guest-${chatId}`)) {
-      return Response.json({ success: true, skipped: true }, { status: 200 });
+    if (!REASONS.includes(reason)) {
+      return Response.json({ error: "Unknown reason" }, { status: 400 });
     }
 
     const { default: transcriptController } = await import("@/app/controllers/transcriptController");
-    const transcriptId = await transcriptController.saveTranscript(chatId, messages, {
-      createdAt: chat.createdAt || new Date(),
-      hostId: chat.creatorId,
-      instantChatLink: `${getBaseUrl(req)}/instantChat/${chat.creatorId}/${chatId}`,
-    });
+    const baseUrl = getBaseUrl(req);
 
-    return Response.json({ success: true, transcriptId }, { status: 201 });
+    if (reason === "leaving") {
+      after(() =>
+        transcriptController.endWhenQuiet(chatId, baseUrl).catch((error) =>
+          console.error(`Ending the abandoned chat ${chatId} failed:`, error.message)
+        )
+      );
+      return Response.json({ success: true }, { status: 202 });
+    }
+
+    const { found, emailed } = await transcriptController.deliver(chatId, reason, baseUrl);
+    if (!found) {
+      return Response.json({ error: "Chat not found" }, { status: 404 });
+    }
+    return Response.json({ success: true, emailed }, { status: 200 });
   } catch (error) {
     console.error("Error in POST /api/transcripts/save:", error.message);
     return Response.json(

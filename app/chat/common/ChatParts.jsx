@@ -25,15 +25,30 @@ const renderText = (text) =>
       )
     );
 
+/** Demo mode only: shows the visitor what the host receives in the live app. */
+const LeadCard = ({ hostName, email, phone }) => (
+  <div role="status" className="w-full mb-4 p-4 rounded-2xl border border-gray-300 bg-white">
+    <p className="text-sm text-gray-600">Demo preview</p>
+    <p className="text-lg font-bold text-gray-900">{hostName} just got this lead</p>
+    <dl className="mt-2 space-y-1">
+      {[["Email", email], ["Phone", phone]].map(
+        ([label, value]) =>
+          value && (
+            <div key={label} className="flex gap-2">
+              <dt className="w-12 flex-shrink-0 text-gray-600">{label}</dt>
+              <dd className="min-w-0 break-words font-medium text-gray-900">{value}</dd>
+            </div>
+          )
+      )}
+    </dl>
+    <p className="mt-2 text-sm text-gray-600">
+      In the live app this is sent by email with the chat so far, and the conversation goes on.
+    </p>
+  </div>
+);
+
 export const ChatBubble = ({ isMe, time, type, content, isAI }) => {
-  if (type === "info") {
-    return (
-      <div className="w-full flex p-4 border-y mb-4">
-        <img src="/assets/svgs/info.svg" alt="" className="h-[18px]" />
-        <p className="px-3 text-xs">{content}</p>
-      </div>
-    );
-  }
+  if (type === "lead") return <LeadCard {...content} />;
 
   const isMedia = type === "media";
   if (!isMedia && type !== "text") return null;

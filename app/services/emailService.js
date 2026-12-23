@@ -182,7 +182,8 @@ export async function sendTranscriptEmail(email, transcriptData) {
       return { success: false, error: 'Email and transcript data are required' };
     }
 
-    const { chatId, messages = [], visitorName, visitorEmail, chatSummary, messageCount = 0 } = transcriptData;
+    const { chatId, messages = [], contact, isLead = false, messageCount = 0 } = transcriptData;
+    const contactText = [contact?.email, contact?.phone].filter(Boolean).join(', ');
 
     // Format messages for email display
     const messagesHTML = messages
@@ -197,7 +198,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
     const result = await getResendClient().emails.send({
       from: FROM_EMAIL,
       to: email,
-      subject: `Chat Transcript - ${visitorName || 'Guest chat'} (ID: ${chatId?.slice(-8) || 'N/A'})`,
+      subject: `${isLead ? 'New lead' : 'Chat Transcript'} - ${contactText || 'Guest chat'} (ID: ${chatId?.slice(-8) || 'N/A'})`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -225,32 +226,23 @@ export async function sendTranscriptEmail(email, transcriptData) {
                 border-left: 3px solid #007bff; 
                 border-radius: 2px; 
               }
-              .summary { background: #f0f8ff; padding: 15px; border-radius: 4px; margin: 20px 0; }
               .footer { text-align: center; font-size: 12px; color: #999; margin-top: 30px; border-top: 1px solid #ddd; padding-top: 20px; }
             </style>
           </head>
           <body>
             <div class="container">
               <div class="header">
-                <h2>Chat Transcript</h2>
+                <h2>${isLead ? 'New lead' : 'Chat Transcript'}</h2>
+                ${isLead ? '<p>This visitor just left their contact details and may still be chatting. Open your Ballpitt inbox to join in.</p>' : ''}
               </div>
 
               <div class="info-box">
                 <strong>Chat Details:</strong><br>
+                ${contact?.email ? `<p><strong>Email:</strong> ${escapeHtml(contact.email)}</p>` : ''}
+                ${contact?.phone ? `<p><strong>Phone:</strong> ${escapeHtml(contact.phone)}</p>` : ''}
                 <p><strong>Chat ID:</strong> ${escapeHtml(chatId || 'N/A')}</p>
                 <p><strong>Message Count:</strong> ${messageCount}</p>
               </div>
-
-              ${
-                chatSummary
-                  ? `
-                <div class="summary">
-                  <strong>Chat Summary:</strong><br>
-                  ${escapeHtml(chatSummary)}
-                </div>
-              `
-                  : ''
-              }
 
               <div class="messages">
                 <strong>Message Exchange:</strong>
@@ -258,7 +250,7 @@ export async function sendTranscriptEmail(email, transcriptData) {
               </div>
 
               <div style="text-align: center; margin: 20px 0;">
-                <p style="color: #666; font-size: 14px;">End of transcript</p>
+                <p style="color: #666; font-size: 14px;">${isLead ? 'The chat so far' : 'End of transcript'}</p>
               </div>
 
               <div class="footer">

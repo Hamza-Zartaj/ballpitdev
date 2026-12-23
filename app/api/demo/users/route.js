@@ -42,8 +42,8 @@ export const POST = async (req) => {
       createdAt: now,
       ended: false,
       endedAt: null,
-      transcriptEmailSent: false,
-      transcriptEmailSentAt: null,
+      leadEmail: null,
+      transcriptEmail: null,
     });
 
     return Response.json({ id }, { status: 201 });
