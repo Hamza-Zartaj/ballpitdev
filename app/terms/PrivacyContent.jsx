@@ -2,7 +2,7 @@ import * as React from "react";
 
 function PrivacyContent() {
   return (
-    <div className="flex overflow-scroll z-0 flex-col flex-1 px-6 pt-[2vh] w-full h-full ">
+    <div className="flex flex-col w-full">
       <div className="flex flex-col w-full">
         <div className="mt-2 mb-10 text-base tracking-tight leading-7 text-gray-900">
           
@@ -21,20 +21,20 @@ function PrivacyContent() {
 
           <h3 className="text-xl font-semibold mt-6">2. Account Registration</h3>
           <p className="mt-2">
-            You are required to register an account to access certain features. Registration requires providing accurate personal information, including a valid email address and phone number for verification purposes.
+            You are required to register an account to access certain features. Registration requires providing accurate personal information, including a valid email address, which we verify.
           </p>
           <p className="mt-2">You are responsible for maintaining the confidentiality of your account credentials and for all activities under your account.</p>
 
           <h3 className="text-xl font-semibold mt-6">3. Use of the Platform</h3>
           <p className="mt-2">
-            Ballpitt is designed for gathering user psychology insights to optimize sales and influence. The creators maintain full control over the AI system and influence its outputs. The AI responses are generated based on algorithms and data inputs managed by our team.
+            Ballpitt lets a business share a chat link where an AI assistant answers visitors on its behalf. AI replies can be wrong, so check anything important with the business itself.
           </p>
           <p className="mt-2">
             You agree not to misuse the Platform, including but not limited to engaging in fraudulent activities, identity theft, or violating any applicable laws.
           </p>
 
           <h3 className="text-xl font-semibold mt-6">4. User Conduct</h3>
-          <p className="mt-2">You agree to use Ballpitt in a lawful, respectful, and responsible manner.</p>
+          <p className="mt-2">You agree to use Ballpitt in a lawful, respectful, and responsible manner. The following is not allowed:</p>
           <ul className="list-disc ml-6 mt-2">
             <li>Uploading harmful, illegal, or offensive content.</li>
             <li>Attempting unauthorized access to the Platform’s systems.</li>
@@ -43,17 +43,17 @@ function PrivacyContent() {
 
           <h3 className="text-xl font-semibold mt-6">5. Data Privacy and Security</h3>
           <p className="mt-2">
-            We collect personal data to improve user experience, provide services, and for research purposes.
+            We collect personal data to provide the service. See the Privacy Policy for details.
           </p>
           <ul className="list-disc ml-6 mt-2">
             <li>
-              <strong>Data Sharing:</strong> We may sell or share aggregated, anonymized data with third parties for research, marketing, and business purposes.
+              <strong>Data Sharing:</strong> We do not sell your data. It is shared only with the services that run the Platform.
             </li>
             <li>
               <strong>Parental Consent:</strong> Users under 18 must obtain parental consent. We do not knowingly collect personal information from minors without such consent.
             </li>
             <li>
-              <strong>Verification:</strong> To prevent fraud and identity theft, we require email and phone number verification.
+              <strong>Verification:</strong> To prevent fraud and identity theft, we verify your email address.
             </li>
           </ul>
 
@@ -84,7 +84,7 @@ function PrivacyContent() {
           </p>
 
           <h3 className="text-xl font-semibold mt-6">10. Contact Information</h3>
-          <p className="mt-2">For questions regarding these Terms, please contact us at [Insert Contact Information].</p>
+          <p className="mt-2">For questions regarding these Terms, please open an issue on the project's GitHub page.</p>
         </div>
       </div>
     </div>

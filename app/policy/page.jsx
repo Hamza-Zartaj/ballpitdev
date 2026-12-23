@@ -4,9 +4,11 @@ import PrivacyContent from "./PrivacyContent";
 
 function PrivacyLayout() {
   return (
-    <div className="flex overflow-hidden animate-slide-in-right relative flex-col mx-auto w-full bg-white">
+    <div className="flex overflow-hidden relative flex-col mx-auto w-full bg-white">
       <Header text="Privacy Policy" />
-      <PrivacyContent />
+      <div className="px-6 pt-[90px]">
+        <PrivacyContent />
+      </div>
     </div>
   );
 }
