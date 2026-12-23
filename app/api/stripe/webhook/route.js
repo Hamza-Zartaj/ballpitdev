@@ -19,6 +19,7 @@
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/app/lib/stripe";
+import { handleOnce } from "@/app/lib/stripeEvents";
 import { adminDb } from "@/app/config/firebase-admin";
 
 // ── Disable Next.js body parsing so we can verify the raw Stripe signature ──
@@ -42,39 +43,30 @@ export async function POST(req) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  
   try {
-    switch (event.type) {
-      case "checkout.session.completed":
-        await handleCheckoutCompleted(event.data.object);
-        break;
-
-      case "customer.subscription.created":
-      case "customer.subscription.updated":
-        await handleSubscriptionChange(event.data.object);
-        break;
-
-      case "customer.subscription.deleted":
-        await handleSubscriptionDeleted(event.data.object);
-        break;
-
-      case "invoice.payment_succeeded":
-        await handleInvoicePaymentSucceeded(event.data.object);
-        break;
-
-      case "invoice.payment_failed":
-        await handleInvoicePaymentFailed(event.data.object);
-        break;
-
-      default:
-        
-    }
+    await handleOnce(adminDb, event.id, () => dispatch(event));
   } catch (err) {
     console.error(`[Stripe Webhook] Error handling ${event.type}:`, err);
     return NextResponse.json({ error: "Webhook handler failed" }, { status: 500 });
   }
 
   return NextResponse.json({ received: true });
+}
+
+async function dispatch(event) {
+  switch (event.type) {
+    case "checkout.session.completed":
+      return handleCheckoutCompleted(event.data.object);
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+      return handleSubscriptionChange(event.data.object);
+    case "customer.subscription.deleted":
+      return handleSubscriptionDeleted(event.data.object);
+    case "invoice.payment_succeeded":
+      return handleInvoicePaymentSucceeded(event.data.object);
+    case "invoice.payment_failed":
+      return handleInvoicePaymentFailed(event.data.object);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
