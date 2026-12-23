@@ -36,6 +36,7 @@ yarn-error.log*
 # environment and local-only config
 .env*
 !.env.example
+!.env.development
 *.local
 **/firebase.config.json
 

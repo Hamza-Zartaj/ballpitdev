@@ -1,16 +1,9 @@
 import { NextResponse } from "next/server";
 
-const publicPaths = ["/instantChat", "/auth/signin", "/auth/resetinput"];
-const portfolioMode =
-  process.env.NODE_ENV !== "production" &&
-  process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
+import { isDemoMode } from "./app/utils/demoMode";
 
 export async function middleware(req) {
-  if (portfolioMode) {
-    return NextResponse.next();
-  }
-
-  if (publicPaths.some((path) => req.nextUrl.pathname.startsWith(path))) {
+  if (isDemoMode) {
     return NextResponse.next();
   }
 
@@ -40,11 +33,7 @@ export const config = {
     "/profile/:path*",
     "/checkout/:path*",
     "/chat/:path*",
-    "/notification/:path*",
     "/persona/:path*",
     "/api/chat/:path*",
-    "/api/notification/:path*",
-    "/api/search/:path*",
-    "/api/spreadsheet/:path*",
   ],
 };

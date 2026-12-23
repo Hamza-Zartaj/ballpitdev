@@ -43,10 +43,3 @@ export async function requireAuthenticatedUser(req) {
 
   return { user, response: null };
 }
-
-export function isPortfolioMode() {
-  return (
-    process.env.NODE_ENV !== "production" &&
-    process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true"
-  );
-}

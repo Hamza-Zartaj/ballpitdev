@@ -1,6 +1,6 @@
 import { adminDb } from "@/app/config/firebase-admin";
 import { readJsonBody } from "@/app/utils/apiValidation";
-import { requireAuthenticatedUser, isPortfolioMode } from "@/app/utils/serverAuth";
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
 const isSafeId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
@@ -45,11 +45,6 @@ export const GET = async (req) => {
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
     const isAll = url.searchParams.get("all") === "1";
-
-    if (isPortfolioMode()) {
-      const avatar = "/assets/images/temp.jfif";
-      return json(isAll ? { avatars: [avatar], main: 0 } : { avatar });
-    }
 
     if (!isSafeId(id)) {
       return json({ error: "ID is required" }, 400);
@@ -98,10 +93,6 @@ export const PUT = async (req) => {
   try {
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
-
-    if (isPortfolioMode()) {
-      return json({ message: "Preview avatar updated" });
-    }
 
     if (!isSafeId(id)) {
       return json({ error: "User ID is required" }, 400);

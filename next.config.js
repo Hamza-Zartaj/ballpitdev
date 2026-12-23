@@ -1,4 +1,11 @@
+// Demo mode needs the flag and no Firebase Admin credentials, so it can't expose a real deployment.
+const isDemoMode =
+  process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true" &&
+  !process.env.FIREBASE_ADMIN_SDK_KEY &&
+  !process.env.FIREBASE_ADMIN_PRIVATE_KEY;
+
 const nextConfig = {
+  env: { DEMO_MODE: String(isDemoMode) },
   reactStrictMode: true,
   compress: true,
   productionBrowserSourceMaps: false,
