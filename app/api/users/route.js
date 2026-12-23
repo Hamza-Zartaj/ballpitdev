@@ -89,27 +89,3 @@ export const PUT = async (req) => {
     return Response.json({ error: error.message }, { status: 400 });
   }
 };
-
-export const DELETE = async (req) => {
-  const url = new URL(req.url);
-  const id = url.searchParams.get("id");
-
-  try {
-    const { user, response } = await requireAuthenticatedUser(req);
-    if (response) return response;
-
-    if (!id) {
-      return Response.json({ error: "ID is required" }, { status: 400 });
-    }
-
-    if (id !== user.uid) {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const userController = await loadUserController();
-    const result = await userController.deleteUser(user.uid);
-    return Response.json(result, { status: 200 });
-  } catch (error) {
-    return Response.json({ error: error.message }, { status: 400 });
-  }
-};
