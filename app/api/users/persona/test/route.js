@@ -1,9 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
-import { NextResponse } from "next/server";
 import { adminDb } from "@/app/config/firebase-admin";
-import { readJsonBody, toSafeText } from "@/app/utils/apiValidation";
+import { isValidId, readJsonBody, toSafeText } from "@/app/utils/apiValidation";
+import { requireAuthenticatedUser } from "@/app/utils/serverAuth";
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 let geminiClient = null;
 
 const getGeminiClient = () => {
@@ -29,15 +29,30 @@ const findUserByUid = async (uid) => {
   return { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
 };
 
-const findDemoChat = async (id) => {
-  const stripped = id.replace(/^demo-/, "");
-  const demochat = await adminDb.collection("demochats").doc(stripped).get();
-  if (demochat.exists) return { id: demochat.id, ...demochat.data() };
+const sharesChat = async (uid, otherUid) => {
+  const chats = await adminDb.collection("chats").where("users", "array-contains", uid).get();
+  return chats.docs.some((chat) => chat.data().users.includes(otherUid));
+};
 
-  const legacy = await adminDb.collection("demoUsers").doc(stripped).get();
-  if (legacy.exists) return { id: legacy.id, ...legacy.data() };
+/**
+ * Whose assistant should answer: guests pass their own chat ID, so only an open chat can use the
+ * host's AI. Signed-in users can only reach their own assistant or one they already chat with.
+ */
+const findPersonaOwner = async (req, id) => {
+  if (isValidId(id, { prefix: "guest-" })) {
+    const chat = await adminDb.collection("demochats").doc(id).get();
+    if (!chat.exists || chat.data().ended) {
+      return { response: Response.json({ error: "Chat not found or closed" }, { status: 404 }) };
+    }
+    return { owner: await findUserByUid(chat.data().creatorId) };
+  }
 
-  return null;
+  const { user, response } = await requireAuthenticatedUser(req);
+  if (response) return { response };
+  if (id !== user.uid && !(await sharesChat(user.uid, id))) {
+    return { response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+  }
+  return { owner: await findUserByUid(id) };
 };
 
 const mapMessagesToGeminiContents = (messages = []) =>
@@ -117,6 +132,8 @@ const buildSystemPrompt = (user = {}) => {
   }
 
   const description = extraPrompt || "We are here to help customers find the right option.";
+  const website = toSafeText(user.businessUrl || "", 500);
+  const criteria = toSafeText(user.qualificationCriteria || "", 2000);
   const traits = {
     friendly: "Friendly, consultative, focused, customer-first",
     professional: "Professional, concise, solution-focused, trustworthy",
@@ -129,7 +146,7 @@ Start by greeting the customer and clearly introducing what products or services
 Ask one short, targeted question at a time. Use the business description below to answer accurately.
 When the customer shows buying intent, ask for contact details so the team can follow up.
 Do not send images unless the customer explicitly asks to see one, or says yes after you offer.
-BUSINESS DESCRIPTION: ${description}
+BUSINESS DESCRIPTION: ${description}${website && `\nWEBSITE: ${website}`}${criteria && `\nDETAILS TO COLLECT BEFORE HANDING OVER: ${criteria}`}
 IMPORTANT TRAITS: ${traits}${imageContext}`;
 };
 
@@ -146,28 +163,6 @@ const responseForAIError = (personaImages = []) =>
     { status: 200 },
   );
 
-export const GET = async (req) => {
-  const urlObj = new URL(req.url);
-  const id = urlObj.searchParams.get("id");
-
-  if (!id) {
-    return Response.json({ error: "ID is required" }, { status: 400 });
-  }
-
-  if (id.startsWith("demo-guest-")) {
-    const demo = await findDemoChat(id);
-    return Response.json(demo?.personaSetting || { enablePersona: true, personality: "friendly", extraPrompt: "" }, { status: demo ? 200 : 404 });
-  }
-
-  const user = await findUserByUid(id);
-  if (user) {
-    return Response.json(user.personaSetting || {}, { status: 200 });
-  }
-
-  const demo = await findDemoChat(id);
-  return Response.json(demo?.personaSetting || {}, { status: demo ? 200 : 404 });
-};
-
 export async function POST(req) {
   try {
     const url = new URL(req.url);
@@ -180,32 +175,13 @@ export async function POST(req) {
     const { chatHistory } = await readJsonBody(req, { maxBytes: 128 * 1024 });
     const normalizedHistory = normalizeChatHistory(chatHistory);
 
-    let user;
-    if (id.startsWith("demo-guest-")) {
-      user = await findDemoChat(id);
-      if (!user) {
-        return Response.json({ error: "Demo chat not found" }, { status: 404 });
-      }
-
-      if (user.creatorId) {
-        const host = await findUserByUid(user.creatorId);
-        if (!host || !isSubscribed(host)) {
-          return Response.json({ error: "Host subscription required." }, { status: 402 });
-        }
-      }
-    } else {
-      user = await findUserByUid(id);
-      if (!user) {
-        user = await findDemoChat(id);
-      }
-
-      if (!user) {
-        return Response.json({ error: "User not found" }, { status: 404 });
-      }
-
-      if (user.uid && !isSubscribed(user)) {
-        return Response.json({ error: "Active subscription required." }, { status: 402 });
-      }
+    const { owner: user, response } = await findPersonaOwner(req, id);
+    if (response) return response;
+    if (!user) {
+      return Response.json({ error: "User not found" }, { status: 404 });
+    }
+    if (!isSubscribed(user)) {
+      return Response.json({ error: "Active subscription required." }, { status: 402 });
     }
 
     const personaImages = Array.isArray(user.personaSetting?.images)
@@ -246,13 +222,4 @@ export async function POST(req) {
       { status: error.status || 400 },
     );
   }
-}
-
-export async function PUT(request) {
-  const body = await readJsonBody(request, { maxBytes: 8192 });
-  return NextResponse.json({ message: "Put received", data: body });
-}
-
-export async function DELETE() {
-  return NextResponse.json({ message: "Delete received" });
 }
