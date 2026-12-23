@@ -1,87 +1,85 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Ballpitt
 
-## Getting Started
+An AI sales chat for small businesses. A host shares one link; visitors chat with the host's AI assistant, and the host gets the conversation by email.
 
-First, run the development server:
+Built for a freelance client in 2025. The client's version is no longer maintained, so this repository runs as a **demo**: every screen works with sample data and no accounts or API keys.
+
+![Landing page](docs/screenshots/landing.jpg)
+
+| Guest chat | Dashboard | Chats | AI persona |
+| --- | --- | --- | --- |
+| ![Guest chat](docs/screenshots/guest-chat.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Chat list](docs/screenshots/chats.jpg) | ![Persona settings](docs/screenshots/persona.jpg) |
+
+## Try it
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:8033](http://localhost:8033) with your browser to see the result.
+Open http://localhost:3000. To see both sides of the product:
 
-### Portfolio Preview
+1. **Host:** choose "Get started free" and sign up (any email, any 4 digits as the code).
+2. **Visitor:** open the instant chat link from the dashboard and send a message. The chat closes after 75 quiet seconds, like the live app.
 
-`npm run dev` starts the app in local portfolio preview mode automatically. The preview uses mock data and does not require Firebase or production API credentials.
+## What it does
 
-Open [http://localhost:3000](http://localhost:3000) and use these demo credentials:
+- **Guest chat:** a public link per host, with consent, typing indicator, photo and video messages, and an automatic close after 75 seconds of silence.
+- **AI persona:** the host sets a name, tone, business description and product images, then tests the assistant before sharing it. Replies come from Google Gemini.
+- **Leads by email:** a finished chat is saved, emailed to the host through Resend and optionally copied to Google Sheets.
+- **Live inbox:** hosts read chats and answer in person, over Firebase Realtime Database.
+- **Subscriptions:** Stripe Checkout with a 7-day trial, the billing portal, and webhooks that switch AI replies on and off.
+- **Accounts:** sign-up and sign-in as a conversation, email codes, password reset and account deletion.
 
-- Email: `demo@ballpitt.dev`
-- Password: `Demo123!` (any non-empty password is accepted in preview mode)
+## Tech stack
 
-This mode is development-only and is disabled in production builds.
+Next.js 15 (App Router), React 18, Tailwind CSS 3, Firebase (Auth, Firestore, Realtime Database, Storage), Stripe, Google Gemini, Resend and the Google Sheets API.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## How it fits together
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Environment Variables
-
-### Google Sheets Configuration
-
-The application uses Google Sheets API for storing chat transcripts. You need to set the following environment variables:
-
-```env
-GOOGLE_SHEETS_SPREADSHEET_ID=your_spreadsheet_id
-GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL=your_service_account_email
-GOOGLE_SHEETS_PRIVATE_KEY=your_private_key
+```mermaid
+flowchart LR
+    Visitor --> Guest[Guest chat]
+    Host --> App[Dashboard, inbox, persona, billing]
+    Guest --> RTDB[(Realtime Database)]
+    App --> RTDB
+    Guest --> API[Next.js API routes]
+    App --> API
+    API --> Firestore[(Firestore)]
+    API --> Gemini
+    API --> Stripe
+    API --> Resend
+    API --> Sheets[Google Sheets]
 ```
 
-## Features
+More detail: [architecture](docs/ARCHITECTURE.md) and [security](docs/SECURITY.md).
 
-### Email and Phone Verification
+## Demo mode and the real app
 
-- **During Signup**: Email and phone numbers are verified using IPQualityScore API before account creation.
+`npm run dev` turns demo mode on through `.env.development`. To host the demo, build with `NEXT_PUBLIC_PORTFOLIO_MODE=true` and set no Firebase server keys. As soon as a Firebase server key is present, demo mode switches itself off, so it can't bypass login on a real deployment.
 
-  - Invalid emails/phones are rejected with user-friendly error messages.
-  - Disposable emails, high-risk numbers, and recently abused emails are blocked.
-  - Verification status is stored in the user document.
+To run the real app, copy `.env.example` to `.env.local` and fill it in. The file explains where each key comes from.
 
-- **During Chat Storage**: When chats are stored in Google Sheets:
-  - Sender and receiver email/phone are captured from user documents.
-  - Contact information is verified again using IPQualityScore API.
-  - Verification status (Yes/No) is included in the spreadsheet.
+## Scripts
 
-### Spreadsheet Columns
+```bash
+npm run dev        # development server, demo mode on
+npm run lint       # ESLint
+npm test           # Node's built-in test runner
+npm run typecheck  # TypeScript, light checks only (the code is JavaScript)
+npm run build      # production build
+npm start          # serve the build
+```
 
-The "Chat Summary" sheet includes the following additional columns:
+## Known limitations
 
-- Host Email
-- Host Phone
-- Guest Email
-- Guest Phone
-- Host Email Valid
-- Host Phone Valid
-- Guest Email Valid
-- Guest Phone Valid
+- If a visitor closes the tab before the 75 seconds are up, the chat stays in the host's inbox but no email is sent. Fixing this needs a scheduled server job.
+- The public routes that send codes and transcript emails have no rate limit per visitor.
+- `firestore.rules` is not in the repository. Rules must be set in the Firebase console.
+- Automated tests cover only the Stripe webhook's duplicate protection.
 
-## Learn More
+## Author
 
-To learn more about Next.js, take a look at the following resources:
+**Muhammad Hamza**, full-stack developer
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+[GitHub](https://github.com/Hamza-Zartaj) · [LinkedIn](https://www.linkedin.com/in/muhammad-hamza-476687388) · [hamza.zartaj.work@gmail.com](mailto:hamza.zartaj.work@gmail.com)
