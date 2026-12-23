@@ -43,16 +43,17 @@ const MenuBar = () => {
           return (
             <button
               key={index}
+              aria-current={isActive ? "page" : undefined}
               onClick={() => router.push(item.url)}
               className={`flex flex-col flex-1 items-center justify-center gap-1 py-2 rounded-xl transition-colors ${
                 isActive
-                  ? "text-indigo-600"
-                  : "text-zinc-400 hover:text-zinc-600"
+                  ? "text-Primary-500"
+                  : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
               <div
                 className={`flex items-center justify-center w-10 h-10 rounded-xl transition-colors ${
-                  isActive ? "bg-indigo-50" : ""
+                  isActive ? "bg-Primary-800" : ""
                 }`}
               >
                 {item.icon}

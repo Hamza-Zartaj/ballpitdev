@@ -14,10 +14,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/app/contexts/AuthProvider";
-
-const portfolioMode =
-  process.env.NODE_ENV !== "production" &&
-  process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
+import { isDemoMode } from "@/app/utils/demoMode";
 
 export function useSubscription() {
   const { user } = useAuth();
@@ -38,10 +35,11 @@ export function useSubscription() {
       return;
     }
 
-    if (portfolioMode) {
+    if (isDemoMode) {
       setSubscription((prev) => ({
         ...prev,
         status: "active",
+        subscriptionEndDate: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000),
         loading: false,
       }));
       return;

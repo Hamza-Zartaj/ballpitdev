@@ -2,30 +2,12 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { Spinner } from "../components/Spinner";
+import { isDemoMode } from "../utils/demoMode";
+import { SAMPLE_USER } from "../utils/sampleData";
 
 const AuthContext = createContext({});
-const portfolioMode =
-	process.env.NODE_ENV !== "production" &&
-	process.env.NEXT_PUBLIC_PORTFOLIO_MODE === "true";
 
-const portfolioUser = {
-	uid: "portfolio-demo-user",
-	email: "demo@ballpitt.dev",
-	displayName: "Alex Morgan",
-	name: "Alex Morgan",
-	emailVerified: true,
-	isAnonymous: false,
-	photoURL: null,
-	businessUrl: "https://example.com",
-	qualificationCriteria: "Portfolio preview account",
-	phoneNumber: null,
-	smsPhone: null,
-	notificationstate: true,
-	personaSetting: null,
-	providerData: [],
-};
-
-const _AuthProvider = ({ children }) => {
+export const AuthProvider = ({ children }) => {
 	const [user, setUser] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [isHydrated, setIsHydrated] = useState(false);
@@ -45,8 +27,8 @@ const _AuthProvider = ({ children }) => {
 
 	useEffect(() => {
 		const initializeAuthState = async () => {
-			if (portfolioMode) {
-				setUser(portfolioUser);
+			if (isDemoMode) {
+				setUser(SAMPLE_USER);
 				setLoading(false);
 				return;
 			}
@@ -145,10 +127,6 @@ const _AuthProvider = ({ children }) => {
 			{children}
 		</AuthContext.Provider>
 	);
-};
-
-export const AuthProvider = ({ children }) => {
-	return <_AuthProvider>{children}</_AuthProvider>;
 };
 
 export const useAuth = () => useContext(AuthContext);
